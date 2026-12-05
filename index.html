@@ -102,21 +102,17 @@ if(started&&!failed)analyze();else idle();
 stepShells();waves=waves.filter(w=>T-w.b<1.4);}
 drawShells();
 const ci=floor(colFloat);
-const U=Rbase*(1-RATIO);
-const r0base=Rbase*(1+swell*.08);
-const D=constrain(springX,-.3,1.4)*U*3.0;
+const S=1+constrain(springX,-.25,1.4)*.30;
 const N=Math.ceil(Math.log(MIN_SIZE/Rbase)/Math.log(RATIO))+4;
-let base=[],r=r0base;
-for(let i=0;i<N;i++){base.push(r);
+let radii=[],r=Rbase*(1+swell*.08);
+for(let i=0;i<N;i++){radii.push(r*S);
 const dev=started?rippleDev(i):.03*sin(T*2+i*.4);
 r*=constrain(RATIO*(1+dev),.70,.95);}
-let radii=base.map((b,i)=>b+D*(i===0?1:i===1?.5:i===2?.25:0));
-radii[0]=Math.min(radii[0],maxR);
-for(let i=1;i<N;i++)radii[i]=Math.min(radii[i],radii[i-1]*.985);
-if(strong>.4&&springX>.7&&T-lastDetach>2.0){spawnShell(radii[0]);springX*=.4;springV=0;lastDetach=T;}
+if(radii[0]>maxR){const k=maxR/radii[0];for(let i=0;i<N;i++)radii[i]*=k;}
+if(radii[0]>=maxR*.985&&strong>.4&&springX>.7&&T-lastDetach>2.0){spawnShell(radii[0]);springX*=.4;springV=0;lastDetach=T;}
 for(let i=0;i<N;i++){if(radii[i]<MIN_SIZE)break;fill(cols[(ci+i)%cols.length]);ellipse(cx,cy,radii[i]*2,radii[i]*2);}}
 function windowResized(){resizeCanvas(windowWidth,windowHeight);layout();}
-const CAPS=[{a:1,b:4,warn:1},{a:3,b:7,t:'STROBOSCOPE',c:'#ffffff',s:7},{a:7,b:11,t:'COLOR',c:'#f018e8',s:8},{a:11,b:15,t:'SOUND',c:'#18b4e8',s:8},{a:15,b:19,t:'TOKEN',c:'#10d9b0',s:8},{a:19,b:23,t:'LAUNCH EVERY DAY',c:'#f018e8',s:4.5},{a:23,b:27,t:'LINK IN PROFILE',c:'#18b4e8',s:4.8},{a:27,b:29,t:'stroboscope.pages.dev',c:'#cbd4e6',s:4.2},{a:29,b:30,warn:1}];
+const CAPS=[{a:1,b:3,warn:1},{a:3,b:7,t:'STROBOSCOPE',c:'#ffffff',s:7},{a:7,b:11,t:'COLOR',c:'#f018e8',s:8},{a:11,b:15,t:'SOUND',c:'#18b4e8',s:8},{a:15,b:19,t:'TOKEN',c:'#10d9b0',s:8},{a:19,b:23,t:'LAUNCH EVERY DAY',c:'#f018e8',s:4.5},{a:23,b:27,t:'LINK IN PROFILE',c:'#18b4e8',s:4.8},{a:27,b:29,t:'stroboscope.pages.dev',c:'#cbd4e6',s:4.2},{a:29,b:30,warn:1}];
 let capEls=[];
 function buildCaptions(){const box=document.getElementById('captions');capEls=CAPS.map(o=>{const d=document.createElement('div');d.className='cap';
 if(o.warn){d.innerHTML='<span style="display:inline-block;width:0;height:0;border-left:.6em solid transparent;border-right:.6em solid transparent;border-bottom:1.05em solid #f59e0b;vertical-align:-.08em;margin-right:.45em"></span>Visual effects. Viewer discretion.';d.style.color='#fff';d.style.textShadow='0 3px 0 rgba(0,0,0,.85)';}
