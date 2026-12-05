@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-<title>Stroboscope — V1 Pulse</title>
+<title>Stroboscope — V2 Ripple</title>
 <link rel="icon" type="image/png" sizes="16x16" href="favicon16x16.png">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.7.0/p5.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.7.0/addons/p5.sound.min.js"></script>
@@ -34,8 +34,8 @@ const CENTER_Y=.35,MIN_SIZE=6,RATIO=.88;
 let cx,cy,maxR,Rmin;
 let song,amplitude,fft,started=false,loaded=false,failed=false,pending=false,paused=false;
 let T=0,bEnv=0,mEnv=0,hEnv=0,pB=.12,pM=.12,pH=.12;
-let hB=[],hM=[],hH=[],lastB=-9,lastM=-9,lastH=-9,lastDetach=-9,recoil=0,colFloat=0,flash=0;
-let shells=[],fallbackT0=null;
+let hB=[],hM=[],hH=[],lastB=-9,lastM=-9,lastH=-9,lastDetach=-9,recoil=0,colFloat=0;
+let shells=[],waves=[],prevHigh=-9,highRate=2.2,fallbackT0=null;
 function layout(){cx=width/2;cy=height*CENTER_Y;maxR=min(width/2,cy);Rmin=maxR*.45;layoutCaptions();}
 function setup(){createCanvas(windowWidth,windowHeight);noStroke();layout();buildCaptions();
 amplitude=new p5.Amplitude();amplitude.smooth(.4);fft=new p5.FFT(.5,1024);
@@ -51,7 +51,7 @@ userStartAudio().then(go).catch(go);}
 function go(){if(started)return;started=true;fallbackT0=performance.now();safeLoop();document.getElementById('playBtn').classList.add('hidden');document.body.classList.add('playing');}
 function safeLoop(){if(failed||!song||!song.isLoaded())return;try{song.loop();}catch(e){}}
 function toggleMute(){if(!started||failed||!song||!song.isLoaded())return;song.isPlaying()?song.pause():safeLoop();}
-function togglePause(){paused=!paused;if(paused){if(song&&song.isLoaded())song.pause();shells=[];}else safeLoop();}
+function togglePause(){paused=!paused;if(paused){if(song&&song.isLoaded())song.pause();shells=[];waves=[];}else safeLoop();}
 function onset(hist,val,last,refr){hist.push(val);if(hist.length>40)hist.shift();
 const avg=hist.reduce((a,b)=>a+b,0)/hist.length;
 return (val>avg*1.3&&val>.12&&T-last>refr);}
@@ -63,20 +63,23 @@ bEnv+=(b-bEnv)*(b>bEnv?.5:.06);
 mEnv+=(m-mEnv)*(m>mEnv?.55:.20);
 hEnv+=(h-hEnv)*(h>hEnv?.6:.22);
 if(onset(hB,bass,lastB,.20))lastB=T;
-if(onset(hM,mid,lastM,.14)){lastM=T;}
-if(onset(hH,high,lastH,.09)){lastH=T;flash=1;}
-flash*=.85;recoil*=.90;
-colFloat+=.012+(mEnv+hEnv)*.06;}
+if(onset(hM,mid,lastM,.14)){lastM=T;waves.push({b:T,amp:.10,spd:2.2,dir:1});}
+if(onset(hH,high,lastH,.09)){const iv=T-prevHigh;prevHigh=T;
+highRate=constrain(map(iv,.10,.45,3.4,1.6),1.6,3.4);
+lastH=T;waves.push({b:T,amp:.06,spd:highRate,dir:-1});}
+if(waves.length>6)waves.shift();
+recoil*=.90;colFloat+=.012+(mEnv+hEnv)*.06;}
 function spawnShell(r){shells.push({r:r,th:r*(1-RATIO),x:cx,y:cy,vx:random(-.6,.6),vy:random(-.6,.6),life:1,col:cols[floor(colFloat)%cols.length]});if(shells.length>6)shells.shift();}
 function stepShells(){for(let i=shells.length-1;i>=0;i--){const s=shells[i];s.r*=1.015;s.th*=1.01;s.x+=s.vx;s.y+=s.vy;s.life-=.022;if(s.life<=0)shells.splice(i,1);}}
 function drawShells(){const ctx=drawingContext;for(const s of shells){ctx.save();ctx.globalAlpha=Math.max(0,s.life);ctx.fillStyle=s.col;ctx.beginPath();ctx.arc(s.x,s.y,s.r,0,TWO_PI);ctx.arc(s.x,s.y,Math.max(1,s.r-s.th),0,TWO_PI,true);ctx.fill();ctx.restore();}}
-function devFor(i,N){const u=i/N;
-const wM=Math.exp(-Math.pow((u-.45)/.28,2)),wH=Math.exp(-Math.pow((u-.85)/.25,2));
-return .12*(mEnv*wM+hEnv*wH)-.03;}
+function devFor(i,N){let d=0;
+for(const w of waves){const age=T-w.b;if(age>1.4)continue;
+d+=w.amp*Math.sin(age*w.spd*6-w.dir*i*.6)*Math.exp(-age*2.0);}
+return d;}
 function draw(){background(0);updateCaptions();
 if(!paused){T+=deltaTime/1000;
-if(started&&!failed)analyze();else{const id=.3+.12*sin(T*1.3);bEnv+=(id-bEnv)*.05;mEnv=hEnv=.25+.15*sin(T*2.1);}
-stepShells();}
+if(started&&!failed)analyze();else{const id=.3+.12*sin(T*1.3);bEnv+=(id-bEnv)*.05;mEnv=hEnv=.25;}
+stepShells();waves=waves.filter(w=>T-w.b<1.4);}
 drawShells();
 const ci=floor(colFloat);
 const rOut=lerp(Rmin,maxR,constrain(bEnv-recoil,0,1));
@@ -85,8 +88,7 @@ const N=Math.ceil(Math.log(MIN_SIZE/rOut)/Math.log(RATIO));
 let r=rOut,i=0;
 while(r>MIN_SIZE){fill(cols[(ci+i)%cols.length]);ellipse(cx,cy,r*2,r*2);
 const dev=started?devFor(i,N):.03*sin(T*2+i*.4);
-r*=constrain(RATIO*(1+dev),.70,.97);i++;}
-if(flash>.03){fill(255,255,255,flash*180);ellipse(cx,cy,rOut*.14,rOut*.14);}}
+r*=constrain(RATIO*(1+dev),.70,.97);i++;}}
 function windowResized(){resizeCanvas(windowWidth,windowHeight);layout();}
 const CAPS=[{a:1,b:3,warn:1},{a:3,b:7,t:'STROBOSCOPE',c:'#ffffff',s:7},{a:7,b:11,t:'COLOR',c:'#f018e8',s:8},{a:11,b:15,t:'SOUND',c:'#18b4e8',s:8},{a:15,b:19,t:'TOKEN',c:'#10d9b0',s:8},{a:19,b:23,t:'LAUNCH EVERY DAY',c:'#f018e8',s:4.5},{a:23,b:27,t:'LINK IN PROFILE',c:'#18b4e8',s:4.8},{a:27,b:29,t:'stroboscope.pages.dev',c:'#cbd4e6',s:4.2},{a:29,b:30,warn:1}];
 let capEls=[];
