@@ -84,42 +84,41 @@
     let lastDetachTime = 0;
     let songLoaded = false, songFailed = false, pendingStart = false;
 
-    /* === движение середины/центра + одна надпись === */
-    let T = 0, spec = null, fallbackT0 = null;
+    /* === движение середины/центра (spectral flux) + одна надпись === */
+    let T = 0, fallbackT0 = null, fft2 = null;
     let waves = [], bassWaves = [];
     let lastM = -9, lastH = -9, lastB2 = -9, prevHigh = -9, highRate = 2.2;
-    let mEnv = 0, hEnv = 0, pB2 = .12, pM2 = .12, pH2 = .12;
-    let fastM = 0, slowM = 0, fastH = 0, slowH = 0, fastB = 0, slowB = 0;
+    let prevRawB = 0, prevRawM = 0, prevRawH = 0;
+    let fMeanB = 0, fMeanM = 0, fMeanH = 0, fPeakB = .04, fPeakM = .04, fPeakH = .04;
     const CAPS = [{ a: 1, b: 4, warn: 1 }];
     let capEls = [];
 
-    function bandAvg(lo, hi) {
-      if (!spec) return 0;
-      let binHz = 22050 / spec.length;
-      try { binHz = getAudioContext().sampleRate / 2 / spec.length; } catch (e) {}
+    function bandAvg(sp, lo, hi) {
+      if (!sp) return 0;
+      let binHz = 22050 / sp.length;
+      try { binHz = getAudioContext().sampleRate / 2 / sp.length; } catch (e) {}
       const i0 = Math.floor(lo / binHz), i1 = Math.max(i0 + 1, Math.floor(hi / binHz));
       let s = 0, n = 0;
-      for (let i = i0; i < i1 && i < spec.length; i++) { s += spec[i] / 255; n++; }
+      for (let i = i0; i < i1 && i < sp.length; i++) { s += sp[i] / 255; n++; }
       return n ? s / n : 0;
     }
     function analyzeInner() {
-      const bass = bandAvg(20, 140), mid = bandAvg(200, 2000), high = bandAvg(2000, 12000);
-      pB2 = Math.max(pB2 * .995, bass, .12); pM2 = Math.max(pM2 * .995, mid, .12); pH2 = Math.max(pH2 * .995, high, .12);
-      const b = constrain(bass / pB2, 0, 1), m = constrain(mid / pM2, 0, 1), h = constrain(high / pH2, 0, 1);
-      mEnv += (m - mEnv) * (m > mEnv ? .55 : .20); hEnv += (h - hEnv) * (h > hEnv ? .6 : .22);
-      fastM += (m - fastM) * .5;  slowM += (m - slowM) * .06;
-      fastH += (h - fastH) * .6;  slowH += (h - slowH) * .06;
-      fastB += (b - fastB) * .5;  slowB += (b - slowB) * .06;
-      if (fastM > slowM * 1.22 && fastM > .12 && T - lastM > .12) {
-        lastM = T; waves.push({ b: T, amp: constrain((fastM - slowM) * .5, .05, .12), spd: 2.2, dir: 1 });
+      const sp2 = fft2.analyze();
+      const bass = bandAvg(sp2, 20, 140), mid = bandAvg(sp2, 200, 2000), high = bandAvg(sp2, 2000, 12000);
+      const fB = Math.max(0, bass - prevRawB), fM = Math.max(0, mid - prevRawM), fH = Math.max(0, high - prevRawH);
+      prevRawB = bass; prevRawM = mid; prevRawH = high;
+      fMeanB += (fB - fMeanB) * .05; fMeanM += (fM - fMeanM) * .05; fMeanH += (fH - fMeanH) * .05;
+      fPeakB = Math.max(fPeakB * .99, fB, .04); fPeakM = Math.max(fPeakM * .99, fM, .04); fPeakH = Math.max(fPeakH * .99, fH, .04);
+      if (fM > fMeanM * 1.5 + .008 && T - lastM > .12) {
+        lastM = T; waves.push({ b: T, amp: constrain(fM / fPeakM, .05, .12), spd: 2.2, dir: 1 });
       }
-      if (fastH > slowH * 1.22 && fastH > .12 && T - lastH > .08) {
+      if (fH > fMeanH * 1.5 + .008 && T - lastH > .08) {
         const iv = T - prevHigh; prevHigh = T;
         highRate = constrain(map(iv, .10, .45, 3.4, 1.6), 1.6, 3.4);
-        lastH = T; waves.push({ b: T, amp: constrain((fastH - slowH) * .5, .04, .09), spd: highRate, dir: -1 });
+        lastH = T; waves.push({ b: T, amp: constrain(fH / fPeakH, .04, .09), spd: highRate, dir: -1 });
       }
-      if (fastB > slowB * 1.22 && fastB > .15 && T - lastB2 > .16) {
-        lastB2 = T; bassWaves.push({ b: T, amp: constrain(fastB, .3, 1) }); if (bassWaves.length > 3) bassWaves.shift();
+      if (fB > fMeanB * 1.5 + .008 && T - lastB2 > .16) {
+        lastB2 = T; bassWaves.push({ b: T, amp: constrain(fB / fPeakB, .3, 1) }); if (bassWaves.length > 3) bassWaves.shift();
       }
       if (waves.length > 10) waves.shift();
       waves = waves.filter(w => T - w.b < 1.4); bassWaves = bassWaves.filter(w => T - w.b < 1.6);
@@ -190,11 +189,13 @@
       amplitude = new p5.Amplitude();
       amplitude.smooth(0.8);
       fft = new p5.FFT(0.8, 1024);
+      fft2 = new p5.FFT(0.2, 1024);
 
       song = loadSound('m1.mp3', () => {
         songLoaded = true;
         amplitude.setInput(song);
         fft.setInput(song);
+        fft2.setInput(song);
         if (pendingStart) tryStartAudio();
       }, (err) => {
         console.error('m1.mp3 error:', err);
@@ -284,7 +285,6 @@
     function analyzeAudio() {
       if (!isAudioStarted || !fft) return;
       const spectrum = fft.analyze();
-      spec = spectrum;
       const bins = spectrum.length;
       let bassSum = 0;
       const bassEnd = Math.floor(bins * 0.1);
