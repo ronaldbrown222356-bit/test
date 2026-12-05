@@ -1,419 +1,130 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="ru">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <title>Stroboscope - Neon</title>
-  <link rel="icon" type="image/png" sizes="16x16" href="favicon16x16.png">
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.7.0/p5.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.7.0/addons/p5.sound.min.js"></script>
-  <style>
-    body { margin: 0; padding: 0; overflow: hidden; background: #000; cursor: default; }
-    body.playing { cursor: none; }
-    canvas { display: block; position: fixed; top: 0; left: 0; z-index: 1; }
-
-    #playBtn {
-      position: fixed;
-      right: 30px;
-      bottom: 26px;
-      z-index: 1000;
-      background: transparent;
-      border: none;
-      padding: 0;
-      cursor: pointer;
-      transform: rotate(-5deg);
-      transition: transform .2s ease, opacity .4s ease;
-    }
-    #playBtn:hover  { transform: rotate(-5deg) scale(1.07); }
-    #playBtn:active { transform: rotate(-5deg) scale(.95); }
-    #playBtn.hidden { opacity: 0; pointer-events: none; }
-
-    #playBtn .scribble {
-      position: absolute;
-      left: -14px;
-      top: -10px;
-      width: calc(100% + 28px);
-      height: calc(100% + 20px);
-      z-index: -1;
-    }
-    #playBtn .sticker {
-      position: relative;
-      display: inline-block;
-      font-family: Impact, 'Arial Black', Haettenschweiler, sans-serif;
-      font-size: 36px;
-      letter-spacing: 3px;
-      color: #fff;
-      background: #000;
-      padding: 4px 20px 8px;
-      border: 3px solid #fff;
-      border-radius: 24px 18px 26px 16px / 18px 26px 16px 24px;
-      transform: skewX(-8deg);
-      text-shadow: 0 0 1px #fff;
-      white-space: nowrap;
-    }
-    #playBtn .sticker.waiting { animation: blinkLoad 0.8s ease-in-out infinite; }
-    @keyframes blinkLoad { 0%,100% { opacity: 1; } 50% { opacity: 0.45; } }
-
-    #captions {
-      position: fixed; inset: 0;
-      pointer-events: none;
-      z-index: 99999;
-      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    }
-    #captions .cap {
-      position: absolute;
-      left: 50%;
-      transform: translate(-50%, -50%);
-      text-align: center;
-      opacity: 0;
-      font-weight: 800;
-      letter-spacing: .06em;
-      white-space: nowrap;
-    }
-  </style>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Stroboscope — V1 Punch</title>
+<link rel="icon" type="image/png" sizes="16x16" href="favicon16x16.png">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.7.0/p5.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.7.0/addons/p5.sound.min.js"></script>
+<style>
+body{margin:0;overflow:hidden;background:#000}
+canvas{display:block;position:fixed;top:0;left:0;z-index:1}
+body.playing canvas{cursor:none}
+#playBtn{position:fixed;right:30px;bottom:26px;z-index:1000;background:none;border:none;padding:0;cursor:pointer;transform:rotate(-5deg);transition:transform .2s,opacity .4s}
+#playBtn:hover{transform:rotate(-5deg) scale(1.07)}
+#playBtn.hidden{opacity:0;pointer-events:none}
+#playBtn .scribble{position:absolute;left:-14px;top:-10px;width:calc(100% + 28px);height:calc(100% + 20px);z-index:-1}
+#playBtn .sticker{display:inline-block;font-family:Impact,'Arial Black',sans-serif;font-size:36px;letter-spacing:3px;color:#fff;background:#000;padding:4px 20px 8px;border:3px solid #fff;border-radius:24px 18px 26px 16px/18px 26px 16px 24px;transform:skewX(-8deg);white-space:nowrap}
+#playBtn .sticker.waiting{animation:bl .8s infinite}
+@keyframes bl{0%,100%{opacity:1}50%{opacity:.45}}
+#captions{position:fixed;inset:0;pointer-events:none;z-index:99999;font-family:system-ui,"Segoe UI",Roboto,sans-serif}
+#captions .cap{position:absolute;left:50%;transform:translate(-50%,-50%);text-align:center;opacity:0;font-weight:800;letter-spacing:.06em;white-space:nowrap}
+#panel{position:fixed;left:14px;top:14px;z-index:10000;width:236px;background:rgba(6,10,24,.85);border:1px solid rgba(4,156,228,.45);border-radius:14px;padding:12px 14px;backdrop-filter:blur(8px);color:#cfe3ff;font:12px system-ui;box-shadow:0 0 24px rgba(254,0,236,.18);transition:opacity .3s,transform .3s;cursor:default}
+#panel.off{opacity:0;pointer-events:none;transform:translateX(-14px)}
+#panel h1{font:800 13px/1.2 system-ui;letter-spacing:.12em;color:#fff;margin:0 0 8px;text-shadow:0 0 10px #FE00EC;display:flex;align-items:center;gap:8px}
+#panel h1 span{color:#02C9AF}
+#led{width:8px;height:8px;border-radius:50%;background:#FE00EC;box-shadow:0 0 10px #FE00EC;margin-left:auto}
+.row{display:flex;align-items:center;gap:8px;margin:6px 0}
+.row label{flex:0 0 70px;font-size:10px;letter-spacing:.08em;color:#8fb7e8}
+.row output{flex:0 0 34px;text-align:right;font-size:10px;color:#02C9AF}
+input[type=range]{flex:1;-webkit-appearance:none;appearance:none;height:4px;border-radius:2px;background:linear-gradient(90deg,#FE00EC,#049CE4,#02C9AF);outline:none;cursor:pointer}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:12px;height:12px;border-radius:50%;background:#fff;border:2px solid #FE00EC;box-shadow:0 0 8px #FE00EC;cursor:pointer}
+input[type=range]::-moz-range-thumb{width:10px;height:10px;border-radius:50%;background:#fff;border:2px solid #FE00EC;cursor:pointer}
+.btns{display:flex;gap:6px;margin-top:10px}
+.btns button{flex:1;background:#0a1230;border:1px solid #2B4F8D;color:#cfe3ff;font:700 10px system-ui;letter-spacing:.08em;padding:6px 0;border-radius:8px;cursor:pointer;transition:.15s}
+.btns button:hover{border-color:#02C9AF;color:#02C9AF;box-shadow:0 0 10px rgba(2,201,175,.35)}
+.hint{margin-top:8px;font-size:9px;color:#5f7ba6;letter-spacing:.06em}
+.pbody{max-height:52vh;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#FE00EC #0a1230}
+.pbody::-webkit-scrollbar{width:6px}
+.pbody::-webkit-scrollbar-track{background:#0a1230;border-radius:3px}
+.pbody::-webkit-scrollbar-thumb{background:linear-gradient(#FE00EC,#049CE4);border-radius:3px}
+.pbody::-webkit-scrollbar-thumb:hover{background:#02C9AF}
+</style>
 </head>
 <body>
-  <button id="playBtn" title="Play sound">
-    <svg class="scribble" viewBox="0 0 150 90" xmlns="http://www.w3.org/2000/svg">
-      <path d="M8 78 C 40 50, 80 30, 142 10" stroke="#e01b2f" stroke-width="6" fill="none" stroke-linecap="round"/>
-      <path d="M10 12 C 50 35, 95 58, 140 78" stroke="#e01b2f" stroke-width="6" fill="none" stroke-linecap="round"/>
-      <path d="M25 84 C 60 66, 105 44, 128 26" stroke="#e01b2f" stroke-width="4" fill="none" stroke-linecap="round" opacity=".75"/>
-    </svg>
-    <span class="sticker">PLAY</span>
-  </button>
-
-  <div id="captions"></div>
-
-  <script>
-    /* ===== КРУГ ===== */
-    let cols = ['#FE00EC', '#049CE4', '#02C9AF', '#2B4F8D', '#011034', '#ffffff', '#FE00EC', '#049CE4', '#02C9AF', '#2B4F8D', '#011034'];
-
-    const CENTER_Y = 0.35;   // центр круга: поднят на 15% высоты от середины
-    const PEAK = 1.5;        // пульс на бите (меньше значение = крупнее круг в покое)
-    const FIT  = 0.96;       // запас до края экрана (4%)
-    const MIN_SIZE = 8;
-
-    let MAX_INIT_SIZE, cx, cy, maxR;
-    let initSize, initColIndex = 0;
-    let isPaused = false, pausedLevel = 0;
-    let song, amplitude, fft, level = 0, lastLevel = 0;
-    let particles = [], lastBurstTime = 0, minBurstInterval = 300;
-    let isAudioStarted = false;
-    let bassEnergy = 0, prevBassEnergy = 0, beatDecay = 0;
-    let smoothLevel = 0, pulseIntensity = 0;
-    let songLoaded = false, songFailed = false, pendingStart = false;
-    let fallbackT0 = null;
-
-    function layout() {
-      cx = width / 2;
-      cy = height * CENTER_Y;
-      // радиус, при котором круг не выйдет ни за бока, ни за верх
-      maxR = min(width / 2, cy) * FIT;
-      // базовый диаметр такой, что даже на пике (PEAK) круг влезает
-      MAX_INIT_SIZE = (maxR * 2) / PEAK;
-      initSize = MAX_INIT_SIZE;
-      layoutCaptions();
-    }
-
-    function setup() {
-      let cnv = createCanvas(windowWidth, windowHeight);
-      cnv.style('position', 'fixed');
-      cnv.style('top', '0');
-      cnv.style('left', '0');
-      cnv.style('z-index', '1');
-      noStroke();
-
-      buildCaptions();
-      layout();
-
-      amplitude = new p5.Amplitude();
-      amplitude.smooth(0.8);
-      fft = new p5.FFT(0.8, 1024);
-
-      song = loadSound('m1.mp3', () => {
-        songLoaded = true;
-        amplitude.setInput(song);
-        fft.setInput(song);
-        if (pendingStart) tryStartAudio();
-      }, (err) => {
-        console.error('m1.mp3 error:', err);
-        songFailed = true; songLoaded = true;
-        if (pendingStart) tryStartAudio();
-      });
-
-      const playBtn = document.getElementById('playBtn');
-      playBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        tryStartAudio();
-      });
-
-      document.addEventListener('click', (e) => {
-        if (e.target.closest('#playBtn')) return;
-        if (!isAudioStarted) return;
-        togglePause();
-      });
-
-      document.addEventListener('keydown', (e) => {
-        if (e.code === 'Space') {
-          e.preventDefault();
-          if (!isAudioStarted) tryStartAudio();
-          else togglePause();
-        }
-        if (e.key === 'm' || e.key === 'M') toggleMute();
-        // Esc — просто выход из полного экрана
-      });
-    }
-
-    function goFullscreen() {
-      try {
-        if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
-          document.documentElement.requestFullscreen().catch(() => {});
-        }
-      } catch (e) {}
-    }
-
-    function tryStartAudio() {
-      goFullscreen();
-      if (isAudioStarted) return;
-      if (!song || (!songFailed && (!songLoaded || !song.isLoaded()))) {
-        pendingStart = true;
-        const st = document.querySelector('#playBtn .sticker');
-        if (st) { st.textContent = 'LOADING…'; st.classList.add('waiting'); }
-        return;
-      }
-      pendingStart = false;
-      try { getAudioContext().resume(); } catch (e) {}
-      userStartAudio().then(startPlayback).catch(startPlayback);
-    }
-
-    function startPlayback() {
-      if (isAudioStarted) return;
-      isAudioStarted = true;
-      fallbackT0 = performance.now();
-      safeLoop();
-      lastBurstTime = millis();
-      document.getElementById('playBtn').classList.add('hidden');
-      document.body.classList.add('playing');
-    }
-
-    function safeLoop() {
-      if (songFailed || !song || !song.isLoaded()) return;
-      try { song.loop(); } catch (e) { console.warn('loop failed:', e); }
-    }
-
-    function toggleMute() {
-      if (!isAudioStarted || songFailed || !song || !song.isLoaded()) return;
-      if (song.isPlaying()) song.pause();
-      else { song.loop(); lastBurstTime = millis(); }
-    }
-
-    function togglePause() {
-      if (!isAudioStarted) return;
-      isPaused = !isPaused;
-      if (isPaused) {
-        pausedLevel = level;
-        if (song && song.isLoaded()) song.pause();
-        particles = [];
-      } else {
-        safeLoop();
-        lastBurstTime = millis();
-      }
-    }
-
-    function analyzeAudio() {
-      if (!isAudioStarted || !fft) return;
-      const spectrum = fft.analyze();
-      const bins = spectrum.length;
-      let bassSum = 0;
-      const bassEnd = Math.floor(bins * 0.1);
-      for (let i = 0; i < bassEnd; i++) bassSum += spectrum[i] / 255;
-      bassEnergy = bassSum / bassEnd;
-      const bassDelta = bassEnergy - prevBassEnergy;
-      if (bassDelta > 0.06 && bassEnergy > 0.12) beatDecay = 1.0;
-      prevBassEnergy = bassEnergy;
-      beatDecay *= 0.92;
-      const rawLevel = amplitude.getLevel();
-      smoothLevel = smoothLevel * 0.7 + rawLevel * 0.3;
-      pulseIntensity = pulseIntensity * 0.85 + beatDecay * 0.15;
-      level = constrain(smoothLevel + pulseIntensity * 0.3, 0, 0.6);
-    }
-
-    function scaleFor(l) {
-      return map(constrain(l, 0, 0.6), 0, 0.6, 1, PEAK);
-    }
-
-    function draw() {
-      background(0);
-      updateCaptions();
-
-      if (isPaused) {
-        drawCircles(pausedLevel);
-        return;
-      }
-
-      if (isAudioStarted && !songFailed) {
-        analyzeAudio();
-        let now = millis();
-        let delta = abs(level - lastLevel);
-        if (delta > 0.04 && level > 0.08 && now - lastBurstTime > minBurstInterval) {
-          particles = [];
-          createBurst(cols[initColIndex % cols.length]);
-          lastBurstTime = now;
-        }
-        lastLevel = level;
-      } else {
-        level = 0.15 + 0.1 * sin(frameCount / 30);
-      }
-
-      for (let i = particles.length - 1; i >= 0; i--) {
-        particles[i].update(); particles[i].show();
-        if (particles[i].isDead()) particles.splice(i, 1);
-      }
-
-      drawCircles(level);
-
-      let count = sin(frameCount / 150);
-      initSize -= MAX_INIT_SIZE * 0.00104 * (10 + abs(count));
-      if (initSize < MAX_INIT_SIZE * 0.88) {
-        initSize /= 0.88;
-        initColIndex = (initColIndex + cols.length - 1) % cols.length;
-      }
-    }
-
-    function drawCircles(currentLevel) {
-      let colIndex = initColIndex;
-      let size = initSize * scaleFor(currentLevel);
-      while (size > MIN_SIZE) {
-        fill(cols[colIndex % cols.length]);
-        ellipse(cx, cy, size, size);
-        size *= 0.88; colIndex++;
-      }
-    }
-
-    function createBurst(col) {
-      for (let i = 0; i < 60; i++) particles.push(new Particle(cx, cy, col));
-    }
-
-    class Particle {
-      constructor(x, y, col) {
-        this.pos = createVector(x, y);
-        this.vel = p5.Vector.random2D().mult(random(3, 9));
-        this.lifespan = 55; this.maxLife = this.lifespan;
-        this.color = col; this.size = random(2, 5);
-      }
-      update() { this.pos.add(this.vel); this.lifespan--; }
-      show() {
-        let alpha = map(this.lifespan, 0, this.maxLife, 0, 255);
-        if (this.lifespan < 15) alpha *= sin(frameCount * 0.2 + this.lifespan) * 0.5 + 0.5;
-        noStroke();
-        fill(red(this.color), green(this.color), blue(this.color), alpha);
-        ellipse(this.pos.x, this.pos.y, this.size);
-      }
-      isDead() {
-        return this.lifespan < 0 ||
-               this.pos.x < 0 || this.pos.x > width ||
-               this.pos.y < 0 || this.pos.y > height;
-      }
-    }
-
-    function windowResized() {
-      resizeCanvas(windowWidth, windowHeight);
-      layout();
-    }
-
-    /* ===== ТИТРЫ: строго в пределах ширины круга ===== */
-    const CAPS = [
-      { a: 1,  b: 3,  warn: true },
-      { a: 3,  b: 7,  t: 'STROBOSCOPE',           c: '#ffffff', s: 7   },
-      { a: 7,  b: 11, t: 'COLOR',                 c: '#f018e8', s: 8   },
-      { a: 11, b: 15, t: 'SOUND',                 c: '#18b4e8', s: 8   },
-      { a: 15, b: 19, t: 'TOKEN',                 c: '#10d9b0', s: 8   },
-      { a: 19, b: 23, t: 'LAUNCH EVERY DAY',      c: '#f018e8', s: 4.5 },
-      { a: 23, b: 27, t: 'LINK IN PROFILE',       c: '#18b4e8', s: 4.8 },
-      { a: 27, b: 29, t: 'stroboscope.pages.dev', c: '#cbd4e6', s: 4.2 },
-      { a: 29, b: 30, warn: true }
-    ];
-    let capEls = [];
-
-    function buildCaptions() {
-      const box = document.getElementById('captions');
-      capEls = CAPS.map(o => {
-        const d = document.createElement('div');
-        d.className = 'cap';
-        if (o.warn) {
-          d.innerHTML = '<span style="display:inline-block;width:0;height:0;border-left:.6em solid transparent;border-right:.6em solid transparent;border-bottom:1.05em solid #f59e0b;vertical-align:-0.08em;margin-right:.45em"></span>Визуальные эффекты. Просмотр на ваше усмотрение.';
-          d.style.color = '#fff';
-          d.style.textShadow = '0 3px 0 rgba(0,0,0,.85)';
-        } else {
-          d.textContent = o.t;
-          d.style.color = o.c;
-          d.style.textShadow = '0 0 22px ' + o.c + ', 0 4px 0 rgba(0,0,0,.9)';
-        }
-        box.appendChild(d);
-        return d;
-      });
-    }
-
-    function layoutCaptions() {
-      if (!capEls.length || !MAX_INIT_SIZE) return;
-      // лимит ширины = диаметр круга в самой узкой фазе "дыхания"
-      const maxW = MAX_INIT_SIZE * 0.88;
-      const zoneTop = cy + maxR;                  // низ круга на максимуме
-      const ty = zoneTop + (height - zoneTop) * 0.30;
-
-      for (let i = 0; i < CAPS.length; i++) {
-        const o = CAPS[i], el = capEls[i];
-        el.style.top = ty + 'px';
-
-        if (o.warn) {
-          // предупреждение: перенос на 2 строки внутри ширины круга
-          el.style.whiteSpace = 'normal';
-          el.style.width = maxW + 'px';
-          el.style.lineHeight = '1.3';
-          let fs = Math.min(2.8 * width / 100, maxW / 10);
-          el.style.fontSize = fs + 'px';
-          let guard = 0;
-          while (el.scrollHeight > fs * 1.3 * 2.05 && guard++ < 24) {
-            fs *= 0.93;
-            el.style.fontSize = fs + 'px';
-          }
-        } else {
-          // слова: одна строка, авто-уменьшение до ширины круга
-          el.style.whiteSpace = 'nowrap';
-          el.style.width = 'auto';
-          let fs = o.s * width / 100;
-          el.style.fontSize = fs + 'px';
-          const w = el.offsetWidth;
-          if (w > maxW) {
-            fs = fs * maxW / w;
-            el.style.fontSize = fs + 'px';
-          }
-        }
-      }
-    }
-
-    function captionTime() {
-      if (!isAudioStarted) return -1;
-      if (!songFailed && song && song.isLoaded()) {
-        try { return song.currentTime(); } catch (e) {}
-      }
-      return (performance.now() - fallbackT0) / 1000;
-    }
-
-    function updateCaptions() {
-      const t = captionTime();
-      for (let i = 0; i < CAPS.length; i++) {
-        const o = CAPS[i];
-        let a = 0;
-        if (t >= o.a && t < o.b) {
-          const m = Math.min(.25, (o.b - o.a) * .3);
-          const x = Math.min(1, Math.max(0, (t - o.a) / m));
-          const y = Math.min(1, Math.max(0, (o.b - t) / m));
-          a = Math.min(x * x * (3 - 2 * x), y * y * (3 - 2 * y));
-        }
-        capEls[i].style.opacity = a.toFixed(3);
-      }
-    }
-  </script>
+<button id="playBtn" title="Play sound">
+<svg class="scribble" viewBox="0 0 150 90"><path d="M8 78 C 40 50, 80 30, 142 10" stroke="#e01b2f" stroke-width="6" fill="none" stroke-linecap="round"/><path d="M10 12 C 50 35, 95 58, 140 78" stroke="#e01b2f" stroke-width="6" fill="none" stroke-linecap="round"/><path d="M25 84 C 60 66, 105 44, 128 26" stroke="#e01b2f" stroke-width="4" fill="none" stroke-linecap="round" opacity=".75"/></svg>
+<span class="sticker">PLAY</span>
+</button>
+<div id="captions"></div>
+<div id="panel"><h1>STROBO <span>V1·PUNCH</span><i id="led"></i></h1><div class="pbody" id="pbody"></div>
+<div class="btns"><button id="bReset">RESET</button><button id="bRand">RANDOM</button><button id="bHide">HIDE·H</button></div>
+<div class="hint">SPACE пауза · M звук · H панель</div></div>
+<script>
+const cols=['#FE00EC','#049CE4','#02C9AF','#2B4F8D','#011034','#ffffff','#FE00EC','#049CE4','#02C9AF','#2B4F8D','#011034'];
+const CENTER_Y=.35,FIT=.96,MIN_SIZE=8;
+const SPEC=[['sens','SENS',.4,2.5,.05,1.1],['attack','ATTACK',.1,.9,.05,.6],['release','RELEASE',.02,.3,.01,.07],['punch','PUNCH',.3,1,.05,.85],['flash','FLASH',0,1,.05,.6],['density','DENSITY',.80,.93,.01,.88],['color','COLOR',0,3,.05,1]];
+let P={},inputs=[];
+let W,H,cx,cy,maxR,Rbase;
+let song,amplitude,fft,started=false,loaded=false,failed=false,pending=false,paused=false;
+let T=0,env=0,peak=.15,kick=0,e=.2,beatEnv=0,lastBeatT=-9,colFloat=0,flashEnv=0;
+let hist=[],ringHist=[],particles=[],fallbackT0=null;
+function buildPanel(){const box=document.getElementById('pbody');SPEC.forEach(s=>{const[k,lab,mn,mx,st,def]=s;P[k]=def;
+const row=document.createElement('div');row.className='row';
+const l=document.createElement('label');l.textContent=lab;
+const inp=document.createElement('input');inp.type='range';inp.min=mn;inp.max=mx;inp.step=st;inp.value=def;
+const out=document.createElement('output');out.textContent=(+def).toFixed(2);
+inp.oninput=ev=>{P[k]=+ev.target.value;out.textContent=(+ev.target.value).toFixed(2);};
+row.append(l,inp,out);box.appendChild(row);inputs.push({inp,out,k,mn,mx,st,def});});
+document.getElementById('bReset').onclick=()=>inputs.forEach(o=>{o.inp.value=o.def;P[o.k]=o.def;o.out.textContent=(+o.def).toFixed(2);});
+document.getElementById('bRand').onclick=()=>inputs.forEach(o=>{let v=o.mn+Math.random()*(o.mx-o.mn);v=Math.min(o.mx,Math.max(o.mn,Math.round(v/o.st)*o.st));o.inp.value=v;P[o.k]=v;o.out.textContent=v.toFixed(2);});
+document.getElementById('bHide').onclick=()=>document.getElementById('panel').classList.toggle('off');}
+function layout(){cx=width/2;cy=height*CENTER_Y;maxR=min(width/2,cy)*FIT;Rbase=maxR*.60;layoutCaptions();}
+function setup(){createCanvas(windowWidth,windowHeight);noStroke();buildPanel();layout();
+amplitude=new p5.Amplitude();amplitude.smooth(.5);fft=new p5.FFT(.6,1024);
+song=loadSound('m1.mp3',()=>{loaded=true;amplitude.setInput(song);fft.setInput(song);if(pending)tryStart();},()=>{failed=true;loaded=true;if(pending)tryStart();});
+document.getElementById('playBtn').addEventListener('click',ev=>{ev.stopPropagation();tryStart();});
+document.addEventListener('click',ev=>{if(ev.target.closest('#playBtn')||ev.target.closest('#panel'))return;if(started)togglePause();});
+document.addEventListener('keydown',ev=>{if(ev.code==='Space'){ev.preventDefault();started?togglePause():tryStart();}
+if(ev.key==='m'||ev.key==='M')toggleMute();if(ev.key==='h'||ev.key==='H')document.getElementById('panel').classList.toggle('off');});}
+function tryStart(){try{if(!document.fullscreenElement)document.documentElement.requestFullscreen().catch(()=>{});}catch(e){}
+if(started)return;if(!song||(!failed&&(!loaded||!song.isLoaded()))){pending=true;const st=document.querySelector('#playBtn .sticker');st.textContent='LOADING…';st.classList.add('waiting');return;}
+pending=false;try{getAudioContext().resume();}catch(e){}
+userStartAudio().then(go).catch(go);}
+function go(){if(started)return;started=true;fallbackT0=performance.now();safeLoop();document.getElementById('playBtn').classList.add('hidden');document.body.classList.add('playing');}
+function safeLoop(){if(failed||!song||!song.isLoaded())return;try{song.loop();}catch(e){}}
+function toggleMute(){if(!started||failed||!song||!song.isLoaded())return;song.isPlaying()?song.pause():safeLoop();}
+function togglePause(){paused=!paused;if(paused){if(song&&song.isLoaded())song.pause();particles=[];}else safeLoop();}
+function analyze(){fft.analyze();const bass=fft.getEnergy(20,140)/255,loud=amplitude.getLevel();
+peak=Math.max(peak*.996,bass,.12);kick=constrain(bass/peak*P.sens,0,1);e=constrain(loud*3*P.sens,0,1);
+hist.push(bass);if(hist.length>40)hist.shift();const avg=hist.reduce((a,b)=>a+b,0)/hist.length;
+if(bass>avg*1.32&&bass>.1&&T-lastBeatT>.18){lastBeatT=T;beatEnv=1;onBeat();}
+beatEnv*=.88;flashEnv*=.85;
+ringHist.push(kick);if(ringHist.length>240)ringHist.shift();
+env+=(kick-env)*(kick>env?P.attack:P.release);}
+function onBeat(){flashEnv=1;colFloat+=1;for(let i=0;i<40;i++)particles.push(new Pt(cx,cy,cols[floor(colFloat)%cols.length]));}
+function readHist(n){return ringHist.length?ringHist[Math.max(0,ringHist.length-1-n)]:env;}
+function draw(){background(0);updateCaptions();
+if(!paused){T+=deltaTime/1000;
+if(started&&!failed)analyze();else{const id=.3+.12*sin(T*1.3);env+=(id-env)*.05;kick=0;e=.2;}
+colFloat+=(.015+e*.10)*P.color;}
+document.getElementById('led').style.opacity=(.25+beatEnv*.75).toFixed(2);
+for(let i=particles.length-1;i>=0;i--){particles[i].step();particles[i].show();if(particles[i].dead())particles.splice(i,1);}
+const ci=floor(colFloat),d=constrain(env*P.punch,0,1),rOut=lerp(Rbase,maxR,d);
+let size=rOut*2,i=0;
+while(size>MIN_SIZE){fill(cols[(ci+i)%cols.length]);ellipse(cx,cy,size,size);size*=P.density;i++;}
+if(flashEnv*P.flash>.02){fill(255,255,255,flashEnv*P.flash*200);ellipse(cx,cy,rOut*.32,rOut*.32);}}
+class Pt{constructor(x,y,c){this.p=createVector(x,y);this.v=p5.Vector.random2D().mult(random(3,8));this.l=50;this.m=50;this.c=c;this.s=random(2,5);}
+step(){this.p.add(this.v);this.l--;}
+show(){fill(red(this.c),green(this.c),blue(this.c),map(this.l,0,this.m,0,255));ellipse(this.p.x,this.p.y,this.s);}
+dead(){return this.l<0||this.p.x<0||this.p.x>width||this.p.y<0||this.p.y>height;}}
+function windowResized(){resizeCanvas(windowWidth,windowHeight);layout();}
+const CAPS=[{a:1,b:3,warn:1},{a:3,b:7,t:'STROBOSCOPE',c:'#ffffff',s:7},{a:7,b:11,t:'COLOR',c:'#f018e8',s:8},{a:11,b:15,t:'SOUND',c:'#18b4e8',s:8},{a:15,b:19,t:'TOKEN',c:'#10d9b0',s:8},{a:19,b:23,t:'LAUNCH EVERY DAY',c:'#f018e8',s:4.5},{a:23,b:27,t:'LINK IN PROFILE',c:'#18b4e8',s:4.8},{a:27,b:29,t:'stroboscope.pages.dev',c:'#cbd4e6',s:4.2},{a:29,b:30,warn:1}];
+let capEls=[];
+function buildCaptions(){const box=document.getElementById('captions');capEls=CAPS.map(o=>{const d=document.createElement('div');d.className='cap';
+if(o.warn){d.innerHTML='<span style="display:inline-block;width:0;height:0;border-left:.6em solid transparent;border-right:.6em solid transparent;border-bottom:1.05em solid #f59e0b;vertical-align:-.08em;margin-right:.45em"></span>Визуальные эффекты. Просмотр на ваше усмотрение.';d.style.color='#fff';d.style.textShadow='0 3px 0 rgba(0,0,0,.85)';}
+else{d.textContent=o.t;d.style.color=o.c;d.style.textShadow='0 0 22px '+o.c+',0 4px 0 rgba(0,0,0,.9)';}
+box.appendChild(d);return d;});}
+function layoutCaptions(){if(!capEls.length||!Rbase)return;const maxW=Rbase*2*.9,zoneTop=cy+maxR,ty=zoneTop+(height-zoneTop)*.30;
+for(let i=0;i<CAPS.length;i++){const o=CAPS[i],el=capEls[i];el.style.top=ty+'px';
+if(o.warn){el.style.whiteSpace='normal';el.style.width=maxW+'px';el.style.lineHeight='1.3';let fs=Math.min(2.8*width/100,maxW/10);el.style.fontSize=fs+'px';let g=0;while(el.scrollHeight>fs*1.3*2.05&&g++<24){fs*=.93;el.style.fontSize=fs+'px';}}
+else{el.style.whiteSpace='nowrap';el.style.width='auto';let fs=o.s*width/100;el.style.fontSize=fs+'px';const w=el.offsetWidth;if(w>maxW){fs=fs*maxW/w;el.style.fontSize=fs+'px';}}}}
+function captionTime(){if(!started)return -1;if(!failed&&song&&song.isLoaded()){try{return song.currentTime();}catch(e){}}return (performance.now()-fallbackT0)/1000;}
+function updateCaptions(){const t=captionTime();for(let i=0;i<CAPS.length;i++){const o=CAPS[i];let a=0;
+if(t>=o.a&&t<o.b){const m=Math.min(.25,(o.b-o.a)*.3),x=Math.min(1,Math.max(0,(t-o.a)/m)),y=Math.min(1,Math.max(0,(o.b-t)/m));a=Math.min(x*x*(3-2*x),y*y*(3-2*y));}
+capEls[i].style.opacity=a.toFixed(3);}}
+buildCaptions();
+</script>
 </body>
 </html>
