@@ -90,51 +90,9 @@
     let lastM = -9, lastH = -9, lastB2 = -9, prevHigh = -9, highRate = 1.6;
     let prevRawB = 0, prevRawM = 0, prevRawH = 0;
     let fMeanB = 0, fMeanM = 0, fMeanH = 0, fPeakB = .04, fPeakM = .04, fPeakH = .04;
+    let devS = [];               // сглаженные отклонения по кольцам
     const CAPS = [{ a: 1, b: 4, warn: 1 }];
     let capEls = [];
-
-    /* === равномерная толщина колец + пиксельная сглаженная рябь === */
-    const BAND_MIN_K = .022;   // фиксированная база толщины (доля радиуса)
-    const BAND_K = .055;       // процентная добавка к толщине
-    let ringOff = [];          // сглаженное смещение каждого кольца, px
-
-    function bandStep(r, R) {
-      return constrain(R * BAND_MIN_K, 6, 22) + r * BAND_K;
-    }
-    function buildBase(size) {
-      const arr = []; let r = size / 2, i = 0;
-      while (r > MIN_SIZE && i < 64) { arr.push(r); r -= bandStep(r, size / 2); i++; }
-      return arr;
-    }
-    function devScale(r) { return constrain(r * .18, 3, 40); }
-    function innerDevPx(i, r) {
-      if (!(isAudioStarted && !songFailed)) return .02 * sin(T * 2 + i * .4) * devScale(r);
-      let d = 0;
-      for (const w of waves) {
-        const age = T - w.b; if (age > 1.4) continue;
-        d += w.amp * Math.sin(age * w.spd * 3.2 - w.dir * i * .35) * Math.exp(-age * 2.0);
-      }
-      for (const w of bassWaves) {
-        const age = T - w.b; if (age > 1.6) continue;
-        d += w.amp * .10 * Math.sin(age * 7 - i * .5) * Math.exp(-age * 2.0) * Math.exp(-i / 3.5);
-      }
-      return d * devScale(r);
-    }
-    function drawRings(size, colIndex, angle, angleStep, live) {
-      const base = buildBase(size);
-      let a = angle;
-      for (let i = 0; i < base.length; i++) {
-        if (live) {
-          const target = innerDevPx(i, base[i]);
-          ringOff[i] = (ringOff[i] || 0) + (target - (ringOff[i] || 0)) * .35;
-        }
-        const r = Math.max(MIN_SIZE * .5, base[i] + (ringOff[i] || 0));
-        push(); translate(width / 2, height / 2); rotate(a);
-        fill(cols[colIndex % cols.length]); ellipse(0, 0, r * 2, r * 2); pop();
-        a += angleStep * map(base[i], MIN_SIZE, size * .75, 1, 0, false);
-        colIndex++;
-      }
-    }
 
     function bandAvg(sp, lo, hi) {
       if (!sp) return 0;
@@ -152,19 +110,47 @@
       prevRawB = bass; prevRawM = mid; prevRawH = high;
       fMeanB += (fB - fMeanB) * .05; fMeanM += (fM - fMeanM) * .05; fMeanH += (fH - fMeanH) * .05;
       fPeakB = Math.max(fPeakB * .99, fB, .04); fPeakM = Math.max(fPeakM * .99, fM, .04); fPeakH = Math.max(fPeakH * .99, fH, .04);
-      if (fM > fMeanM * 1.5 + .008 && T - lastM > .12) {
-        lastM = T; waves.push({ b: T, amp: constrain(fM / fPeakM, .05, .12), spd: 2.2, dir: 1 });
+      if (fM > fMeanM * 1.5 + .008 && T - lastM > .14) {
+        lastM = T; waves.push({ b: T, amp: constrain(fM / fPeakM, .04, .08), spd: 1.6, dir: 1 });
       }
-      if (fH > fMeanH * 1.5 + .008 && T - lastH > .08) {
+      if (fH > fMeanH * 1.5 + .008 && T - lastH > .10) {
         const iv = T - prevHigh; prevHigh = T;
         highRate = constrain(map(iv, .10, .45, 2.2, 1.1), 1.1, 2.2);
-        lastH = T; waves.push({ b: T, amp: constrain(fH / fPeakH, .04, .09), spd: highRate, dir: -1 });
+        lastH = T; waves.push({ b: T, amp: constrain(fH / fPeakH, .03, .06), spd: highRate, dir: -1 });
       }
       if (fB > fMeanB * 1.5 + .008 && T - lastB2 > .16) {
         lastB2 = T; bassWaves.push({ b: T, amp: constrain(fB / fPeakB, .3, 1) }); if (bassWaves.length > 3) bassWaves.shift();
       }
-      if (waves.length > 10) waves.shift();
+      if (waves.length > 8) waves.shift();
       waves = waves.filter(w => T - w.b < 1.4); bassWaves = bassWaves.filter(w => T - w.b < 1.6);
+    }
+    function rippleDev(i) {
+      let d = 0;
+      for (const w of waves) { const age = T - w.b; if (age > 1.4) continue; d += w.amp * Math.sin(age * w.spd * 3 - w.dir * i * .45) * Math.exp(-age * 1.7); }
+      return d;
+    }
+    function bassWave(i) {
+      let d = 0;
+      for (const w of bassWaves) { const age = T - w.b; if (age > 1.6) continue; d += w.amp * .06 * Math.sin(age * 7 - i * .5) * Math.exp(-age * 1.7) * Math.exp(-i / 4.5); }
+      return d;
+    }
+    function innerDev(i) {
+      if (!(isAudioStarted && !songFailed)) return .03 * sin(T * 2 + i * .4);
+      return rippleDev(i) + bassWave(i);
+    }
+    /* толщина ленты: геометрическая база, но с пределом снаружи и полом в центре;
+       музыка модулирует толщину, а не коэффициент сжатия */
+    function ringBand(size, dev) {
+      const maxDim = Math.max(width, height);
+      let band = size * 0.12;
+      band = constrain(band, maxDim * 0.010, maxDim * 0.062);
+      band *= (1 + dev);
+      return Math.max(band, 2);
+    }
+    function smoothDev(i, raw) {
+      const target = constrain(raw, -.35, .35);
+      devS[i] = (devS[i] === undefined) ? target : devS[i] + (target - devS[i]) * 0.12;
+      return devS[i];
     }
     function buildCaptions() {
       const box = document.getElementById('captions');
@@ -417,13 +403,34 @@
     function drawCirclesBeat(currentLevel) {
       let count = sin(frameCount / 150);
       let angleStep = PI / 20 * count;
+      let colIndex = initColIndex;
       let size = initSize * map(currentLevel, 0, 0.6, 1, 1.8);
-      drawRings(size, initColIndex, initAngle, angleStep, true);
+      let angle = initAngle;
+      let i = 0;
+      while (size > MIN_SIZE) {
+        push(); translate(width / 2, height / 2); rotate(angle);
+        fill(cols[colIndex % cols.length]); ellipse(0, 0, size, size); pop();
+        angle += angleStep * map(size, MIN_SIZE, MAX_INIT_SIZE * 1.5, 1, 0, false);
+        const dev = smoothDev(i, (i >= 2) ? innerDev(i) : 0);
+        size -= ringBand(size, dev);
+        colIndex++; i++;
+      }
     }
 
     function drawCirclesStatic(currentLevel) {
+      let angleStep = PI / 20;
+      let colIndex = initColIndex;
       let size = initSize * map(currentLevel, 0, 0.5, 1, 1.5);
-      drawRings(size, initColIndex, initAngle, PI / 20, false);
+      let angle = initAngle;
+      let i = 0;
+      while (size > MIN_SIZE) {
+        push(); translate(width / 2, height / 2); rotate(angle);
+        fill(cols[colIndex % cols.length]); ellipse(0, 0, size, size); pop();
+        angle += angleStep * map(size, MIN_SIZE, MAX_INIT_SIZE * 1.5, 1, 0, false);
+        const dev = smoothDev(i, (i >= 2) ? innerDev(i) : 0);
+        size -= ringBand(size, dev);
+        colIndex++; i++;
+      }
     }
 
     function createBurst(size, color) {
@@ -449,7 +456,7 @@
       isDead() { return this.lifespan < 0; }
     }
 
-    function windowResized() { resizeCanvas(windowWidth, windowHeight); ringOff = []; layoutCaptions(); }
+    function windowResized() { resizeCanvas(windowWidth, windowHeight); layoutCaptions(); }
   </script>
 </body>
 </html>
