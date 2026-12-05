@@ -42,7 +42,7 @@ let song,amplitude,fft,started=false,loaded=false,failed=false,pending=false,pau
 let T=0,bEnv=0,mEnv=0,hEnv=0,swell=0,springX=0,springV=0,strong=0,hit=0,pB=.12,pM=.12,pH=.12;
 let hB=[],hM=[],hH=[],lastB=-9,lastM=-9,lastH=-9,lastDetach=-9,colFloat=0;
 let shells=[],waves=[],prevHigh=-9,highRate=2.2,fallbackT0=null,hideTimer=null;
-function layout(){cx=width/2;cy=height/2;band=height*.16;maxR=min(width/2,height/2-band);Rbase=maxR*.55;layoutCaptions();}
+function layout(){cx=width/2;cy=height/2;band=height*.12;maxR=min(width/2,height/2-band);Rbase=maxR*.70;layoutCaptions();}
 function setup(){createCanvas(windowWidth,windowHeight);noStroke();layout();buildCaptions();
 amplitude=new p5.Amplitude();amplitude.smooth(.3);fft=new p5.FFT(.3,1024);
 song=loadSound('m1.mp3',()=>{loaded=true;amplitude.setInput(song);fft.setInput(song);if(pending)tryStart();},()=>{failed=true;loaded=true;if(pending)tryStart();});
@@ -75,10 +75,10 @@ pB=Math.max(pB*.995,bass,.12);pM=Math.max(pM*.995,mid,.12);pH=Math.max(pH*.995,h
 const b=constrain(bass/pB,0,1),m=constrain(mid/pM,0,1),h=constrain(high/pH,0,1);
 bEnv=b;swell+=(b-swell)*.04;
 hit*=.86;
-const target=constrain(hit+b*.25,0,1.3);
-springV+=(target-springX)*.25;springV*=.80;springX+=springV;
+const target=constrain(b+hit*.6,0,1.4);
+springV+=(target-springX)*.30;springV*=.78;springX+=springV;
 mEnv+=(m-mEnv)*(m>mEnv?.55:.20);hEnv+=(h-hEnv)*(h>hEnv?.6:.22);
-if(onset(hB,bass,lastB,.18)){lastB=T;hit=constrain(b*1.2,0,1);springV+=.3*b;if(b>.75)strong=1;}
+if(onset(hB,bass,lastB,.18)){lastB=T;hit=constrain(b*1.2,0,1);springV+=.35*b;if(b>.55)strong=1;}
 if(onset(hM,mid,lastM,.14)){lastM=T;waves.push({b:T,amp:.10,spd:2.2,dir:1});}
 if(onset(hH,high,lastH,.09)){const iv=T-prevHigh;prevHigh=T;
 highRate=constrain(map(iv,.10,.45,3.4,1.6),1.6,3.4);
@@ -103,8 +103,8 @@ stepShells();waves=waves.filter(w=>T-w.b<1.4);}
 drawShells();
 const ci=floor(colFloat);
 const U=Rbase*(1-RATIO);
-const r0base=Rbase*(1+swell*.06);
-const D=constrain(springX,-.3,1.35)*U*3.0;
+const r0base=Rbase*(1+swell*.08);
+const D=constrain(springX,-.3,1.4)*U*3.0;
 const N=Math.ceil(Math.log(MIN_SIZE/Rbase)/Math.log(RATIO))+4;
 let base=[],r=r0base;
 for(let i=0;i<N;i++){base.push(r);
@@ -113,10 +113,10 @@ r*=constrain(RATIO*(1+dev),.70,.95);}
 let radii=base.map((b,i)=>b+D*(i===0?1:i===1?.5:i===2?.25:0));
 radii[0]=Math.min(radii[0],maxR);
 for(let i=1;i<N;i++)radii[i]=Math.min(radii[i],radii[i-1]*.985);
-if(strong>.6&&springX>.9&&T-lastDetach>3.0){spawnShell(radii[0]);springX*=.4;springV=0;lastDetach=T;}
+if(strong>.4&&springX>.7&&T-lastDetach>2.0){spawnShell(radii[0]);springX*=.4;springV=0;lastDetach=T;}
 for(let i=0;i<N;i++){if(radii[i]<MIN_SIZE)break;fill(cols[(ci+i)%cols.length]);ellipse(cx,cy,radii[i]*2,radii[i]*2);}}
 function windowResized(){resizeCanvas(windowWidth,windowHeight);layout();}
-const CAPS=[{a:0.6,b:4,warn:1}];
+const CAPS=[{a:1,b:3,warn:1},{a:3,b:7,t:'STROBOSCOPE',c:'#ffffff',s:7},{a:7,b:11,t:'COLOR',c:'#f018e8',s:8},{a:11,b:15,t:'SOUND',c:'#18b4e8',s:8},{a:15,b:19,t:'TOKEN',c:'#10d9b0',s:8},{a:19,b:23,t:'LAUNCH EVERY DAY',c:'#f018e8',s:4.5},{a:23,b:27,t:'LINK IN PROFILE',c:'#18b4e8',s:4.8},{a:27,b:29,t:'stroboscope.pages.dev',c:'#cbd4e6',s:4.2},{a:29,b:30,warn:1}];
 let capEls=[];
 function buildCaptions(){const box=document.getElementById('captions');capEls=CAPS.map(o=>{const d=document.createElement('div');d.className='cap';
 if(o.warn){d.innerHTML='<span style="display:inline-block;width:0;height:0;border-left:.6em solid transparent;border-right:.6em solid transparent;border-bottom:1.05em solid #f59e0b;vertical-align:-.08em;margin-right:.45em"></span>Visual effects. Viewer discretion.';d.style.color='#fff';d.style.textShadow='0 3px 0 rgba(0,0,0,.85)';}
