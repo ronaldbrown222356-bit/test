@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Stroboscope - Neon</title>
+  <link rel="icon" type="image/png" sizes="16x16" href="favicon16x16.png">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.7.0/p5.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.7.0/addons/p5.sound.min.js"></script>
+  <style>
+    body { margin: 0; padding: 0; overflow: hidden; background: #000; cursor: default; }
+    canvas { display: block; position: fixed; top: 0; left: 0; z-index: 1; }
+
+    #playBtn {
+      position: fixed;
+      right: 30px;
+      bottom: 26px;
+      z-index: 1000;
+      background: transparent;
+      border: none;
+      padding: 0;
+      cursor: pointer;
+      transform: rotate(-5deg);
+      transition: transform .2s ease, opacity .4s ease;
+    }
+    #playBtn:hover  { transform: rotate(-5deg) scale(1.07); }
+    #playBtn:active { transform: rotate(-5deg) scale(.95); }
+    #playBtn.hidden { opacity: 0; pointer-events: none; }
+
+    #playBtn .scribble {
+      position: absolute;
+      left: -14px;
+      top: -10px;
+      width: calc(100% + 28px);
+      height: calc(100% + 20px);
+      z-index: -1;
+    }
+    #playBtn .sticker {
+      position: relative;
+      display: inline-block;
+      font-family: Impact, 'Arial Black', Haettenschweiler, sans-serif;
+      font-size: 36px;
+      letter-spacing: 3px;
+      color: #fff;
+      background: #000;
+      padding: 4px 20px 8px;
+      border: 3px solid #fff;
+      border-radius: 24px 18px 26px 16px / 18px 26px 16px 24px;
+      transform: skewX(-8deg);
+      text-shadow: 0 0 1px #fff;
+      white-space: nowrap;
+    }
+    #playBtn .sticker.waiting { animation: blinkLoad 0.8s ease-in-out infinite; }
+    @keyframes blinkLoad { 0%,100% { opacity: 1; } 50% { opacity: 0.45; } }
+  </style>
+</head>
+<body>
+  <button id="playBtn" title="Play sound">
+    <svg class="scribble" viewBox="0 0 150 90" xmlns="http://www.w3.org/2000/svg">
+      <path d="M8 78 C 40 50, 80 30, 142 10" stroke="#e01b2f" stroke-width="6" fill="none" stroke-linecap="round"/>
+      <path d="M10 12 C 50 35, 95 58, 140 78" stroke="#e01b2f" stroke-width="6" fill="none" stroke-linecap="round"/>
+      <path d="M25 84 C 60 66, 105 44, 128 26" stroke="#e01b2f" stroke-width="4" fill="none" stroke-linecap="round" opacity=".75"/>
+    </svg>
+    <span class="sticker">PLAY</span>
+  </button>
+
+  <script>
+    let cols = ['#FE00EC', '#049CE4', '#02C9AF', '#2B4F8D', '#011034', '#ffffff', '#FE00EC', '#049CE4', '#02C9AF', '#2B4F8D', '#011034'];
+    let MAX_INIT_SIZE, MAX_ANGLE_STEP, MIN_SIZE;
+    let initSize, initAngle, initColIndex;
+    let isPaused = false, pausedLevel = 0;
+    let song, amplitude, fft, level = 0, lastLevel = 0;
+    let particles = [], lastBurstTime = 0, minBurstInterval = 300;
+    let isAudioStarted = false;
+    let detachedCircles = [];
+    let DETACH_LIFE = 240;
+    let bassEnergy = 0, prevBassEnergy = 0;
+    let beatDetected = false, beatDecay = 0;
+    let smoothLevel = 0, pulseIntensity = 0;
+    let lastDetachTime = 0;
+    let songLoaded = false, songFailed = false, pendingStart = false;
+
+    function setup() {
+      let cnv = createCanvas(windowWidth, windowHeight);
+      cnv.style('position', 'fixed');
+      cnv.style('top', '0');
+      cnv.style('left', '0');
+      cnv.style('z-index', '1');
+      rectMode(CENTER); noStroke();
+      MAX_INIT_SIZE = max(width, height) * 0.45;
+      MAX_ANGLE_STEP = PI / 20; MIN_SIZE = 8;
+      initSize = MAX_INIT_SIZE; initAngle = 0; initColIndex = 0;
+
+      amplitude = new p5.Amplitude();
+      amplitude.smooth(0.8);
+      fft = new p5.FFT(0.8, 1024);
+
+      song = loadSound('m1.mp3', () => {
+        songLoaded = true;
+        amplitude.setInput(song);
+        fft.setInput(song);
+        if (pendingStart) tryStartAudio();
+      }, (err) => {
+        console.error('m1.mp3 error:', err);
+        songFailed = true; songLoaded = true;
+        if (pendingStart) tryStartAudio();
+      });
+
+      const playBtn = document.getElementById('playBtn');
+
+      playBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        tryStartAudio();
+      });
+
+      document.addEventListener('click', (e) => {
+        if (e.target.closest('#playBtn')) return;
+        if (!isAudioStarted) return;
+        togglePause();
+      });
+
+      document.addEventListener('keydown', (e) => {
+        if (e.code === 'Space') {
+          e.preventDefault();
+          if (!isAudioStarted) tryStartAudio();
+          else togglePause();
+        }
+        if (e.key === 'Escape') window.location.href = 'index.html';
+        if (e.key === 'm' || e.key === 'M') toggleMute();
+      });
+    }
+
+    function tryStartAudio() {
+      if (isAudioStarted) return;
+      if (!song || (!songFailed && (!songLoaded || !song.isLoaded()))) {
+        pendingStart = true;
+        const st = document.querySelector('#playBtn .sticker');
+        if (st) { st.textContent = 'LOADING…'; st.classList.add('waiting'); }
+        return;
+      }
+      pendingStart = false;
+      try { getAudioContext().resume(); } catch (e) {}
+      userStartAudio().then(() => {
+        if (isAudioStarted) return;
+        isAudioStarted = true;
+        safeLoop();
+        lastBurstTime = millis();
+        document.getElementById('playBtn').classList.add('hidden');
+        // fullscreen убран — окно остаётся прежнего размера для OBS
+      }).catch(() => {
+        if (!isAudioStarted) {
+          isAudioStarted = true;
+          safeLoop();
+          lastBurstTime = millis();
+          document.getElementById('playBtn').classList.add('hidden');
+        }
+      });
+    }
+
+    function safeLoop() {
+      if (songFailed || !song || !song.isLoaded()) return;
+      try { song.loop(); } catch (e) { console.warn('loop failed:', e); }
+    }
+
+    function toggleMute() {
+      if (!isAudioStarted || songFailed || !song || !song.isLoaded()) return;
+      if (song.isPlaying()) song.pause();
+      else { song.loop(); lastBurstTime = millis(); }
+    }
+
+    function togglePause() {
+      if (!isAudioStarted) return;
+      isPaused = !isPaused;
+      if (isPaused) {
+        pausedLevel = level;
+        if (song && song.isLoaded()) song.pause();
+        particles = [];
+        detachedCircles = [];
+      } else {
+        safeLoop();
+        lastBurstTime = millis();
+      }
+    }
+
+    function analyzeAudio() {
+      if (!isAudioStarted || !fft) return;
+      const spectrum = fft.analyze();
+      const bins = spectrum.length;
+      let bassSum = 0;
+      const bassEnd = Math.floor(bins * 0.1);
+      for (let i = 0; i < bassEnd; i++) bassSum += spectrum[i] / 255;
+      bassEnergy = bassSum / bassEnd;
+      const bassDelta = bassEnergy - prevBassEnergy;
+      if (bassDelta > 0.06 && bassEnergy > 0.12) {
+        beatDetected = true;
+        beatDecay = 1.0;
+      }
+      prevBassEnergy = bassEnergy;
+      beatDecay *= 0.92;
+      const rawLevel = amplitude.getLevel();
+      smoothLevel = smoothLevel * 0.7 + rawLevel * 0.3;
+      pulseIntensity = pulseIntensity * 0.85 + beatDecay * 0.15;
+      level = smoothLevel + pulseIntensity * 0.3;
+    }
+
+    function draw() {
+      background(0);
+      if (isPaused) {
+        drawCirclesStatic(pausedLevel);
+        return;
+      }
+      if (isAudioStarted && !songFailed) {
+        analyzeAudio();
+        let now = millis();
+        let delta = abs(level - lastLevel);
+        if (delta > 0.04 && level > 0.08 && now - lastBurstTime > minBurstInterval) {
+          particles = [];
+          createBurst(initSize, cols[initColIndex % cols.length]);
+          lastBurstTime = now;
+        }
+        lastLevel = level;
+
+        const currentMaxSize = initSize * map(level, 0, 0.6, 1, 1.8);
+        const maxDim = max(width, height);
+        if (currentMaxSize >= maxDim * 0.95 && detachedCircles.length === 0 && now - lastDetachTime > 2000) {
+          detachCircle({ size: currentMaxSize, color: cols[initColIndex % cols.length] });
+          lastDetachTime = now;
+        }
+      } else {
+        level = 0.15 + 0.1 * sin(frameCount / 30);
+        bassEnergy = 0;
+      }
+
+      for (let i = particles.length - 1; i >= 0; i--) {
+        particles[i].update(); particles[i].show();
+        if (particles[i].isDead()) particles.splice(i, 1);
+      }
+      drawCirclesBeat(level);
+      drawDetached();
+
+      let count = sin(frameCount / 150);
+      let angleStep = PI / 20 * count;
+      initSize -= MAX_INIT_SIZE * 0.00104 * (10 + abs(count));
+      initAngle += angleStep * 0.11;
+      if (initSize < MAX_INIT_SIZE * 0.88) {
+        initSize /= 0.88;
+        initColIndex = (initColIndex + cols.length - 1) % cols.length;
+      }
+    }
+
+    function detachCircle(circle) {
+      let angle = random(TWO_PI);
+      let speed = random(1.2, 2.5);
+      detachedCircles.push({
+        size: circle.size,
+        color: circle.color,
+        x: width / 2,
+        y: height / 2,
+        vx: cos(angle) * speed,
+        vy: sin(angle) * speed,
+        life: DETACH_LIFE,
+        maxLife: DETACH_LIFE
+      });
+    }
+
+    function drawDetached() {
+      for (let i = detachedCircles.length - 1; i >= 0; i--) {
+        let d = detachedCircles[i];
+        d.x += d.vx;
+        d.y += d.vy;
+        d.life--;
+        d.size *= 0.998;
+
+        let alpha = map(d.life, 0, d.maxLife * 0.4, 0, 255);
+        alpha = min(alpha, 255);
+        noStroke();
+        fill(red(d.color), green(d.color), blue(d.color), alpha);
+        ellipse(d.x, d.y, d.size, d.size);
+
+        if (d.life <= 0) detachedCircles.splice(i, 1);
+      }
+    }
+
+    function drawCirclesBeat(currentLevel) {
+      let count = sin(frameCount / 150);
+      let angleStep = PI / 20 * count;
+      let colIndex = initColIndex;
+      let size = initSize * map(currentLevel, 0, 0.6, 1, 1.8);
+      let angle = initAngle;
+      while (size > MIN_SIZE) {
+        push(); translate(width / 2, height / 2); rotate(angle);
+        fill(cols[colIndex % cols.length]); ellipse(0, 0, size, size); pop();
+        angle += angleStep * map(size, MIN_SIZE, MAX_INIT_SIZE * 1.5, 1, 0, false);
+        size *= 0.88; colIndex++;
+      }
+    }
+
+    function drawCirclesStatic(currentLevel) {
+      let angleStep = PI / 20;
+      let colIndex = initColIndex;
+      let size = initSize * map(currentLevel, 0, 0.5, 1, 1.5);
+      let angle = initAngle;
+      while (size > MIN_SIZE) {
+        push(); translate(width / 2, height / 2); rotate(angle);
+        fill(cols[colIndex % cols.length]); ellipse(0, 0, size, size); pop();
+        angle += angleStep * map(size, MIN_SIZE, MAX_INIT_SIZE * 1.5, 1, 0, false);
+        size *= 0.88; colIndex++;
+      }
+    }
+
+    function createBurst(size, color) {
+      for (let i = 0; i < 60; i++) particles.push(new Particle(width / 2, height / 2, color));
+    }
+
+    class Particle {
+      constructor(x, y, col) {
+        this.pos = createVector(x, y);
+        this.vel = p5.Vector.random2D().mult(random(4, 12));
+        this.acc = createVector(0, 0);
+        this.lifespan = 60; this.maxLife = this.lifespan;
+        this.color = col; this.size = random(2, 5);
+      }
+      update() { this.vel.add(this.acc); this.pos.add(this.vel); this.lifespan--; }
+      show() {
+        let alpha = map(this.lifespan, 0, this.maxLife, 0, 255);
+        if (this.lifespan < 15) alpha *= sin(frameCount * 0.2 + this.lifespan) * 0.5 + 0.5;
+        noStroke();
+        fill(red(this.color), green(this.color), blue(this.color), alpha);
+        ellipse(this.pos.x, this.pos.y, this.size);
+      }
+      isDead() { return this.lifespan < 0; }
+    }
+
+    function windowResized() { resizeCanvas(windowWidth, windowHeight); }
+  </script>
+
+<script>
+/* ===== ТИТРЫ (по таймингу, размер в vw, позиция bottom 7vh) ===== */
+(function(){
+var S=[
+ {a:1,b:3,w:1},
+ {a:3,b:7,t:'STROBOSCOPE',c:'#ffffff',s:6.5},
+ {a:7,b:11,t:'COLOR',c:'#f018e8',s:12},
+ {a:11,b:15,t:'SOUND',c:'#18b4e8',s:12},
+ {a:15,b:19,t:'TOKEN',c:'#10d9b0',s:12},
+ {a:19,b:23,t:'LAUNCH EVERY DAY',c:'#f018e8',s:4.5},
+ {a:23,b:27,t:'LINK IN PROFILE',c:'#18b4e8',s:4.8},
+ {a:27,b:29,t:'stroboscope.pages.dev',c:'#cbd4e6',s:4.2},
+ {a:29,b:30,w:1}
+];
+var D='Visual effects. Viewer discretion.';
+var box=document.createElement('div');
+box.style.cssText='position:fixed;inset:0;pointer-events:none;z-index:99999;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+document.documentElement.appendChild(box);
+var els=S.map(function(o){
+ var d=document.createElement('div');
+ d.style.cssText='position:absolute;left:0;right:0;text-align:center;opacity:0;font-weight:800;letter-spacing:.06em;white-space:nowrap;bottom:7vh';
+ if(o.w){
+  d.innerHTML='<span style="display:inline-block;width:0;height:0;border-left:1.6vw solid transparent;border-right:1.6vw solid transparent;border-bottom:2.8vw solid #f59e0b;vertical-align:middle;margin-right:1vw"></span><span style="font-size:2.6vw;color:#fff;vertical-align:middle;text-shadow:0 3px 0 rgba(0,0,0,.85)">'+D+'</span>';
+ }else{
+  d.textContent=o.t;d.style.color=o.c;d.style.fontSize=o.s+'vw';
+  d.style.textShadow='0 0 22px '+o.c+',0 4px 0 rgba(0,0,0,.9)';
+ }
+ box.appendChild(d);return d;
+});
+var t0=null;
+function go(){if(t0===null)t0=performance.now();}
+document.addEventListener('click',go,true);
+document.addEventListener('keydown',go,true);
+document.addEventListener('play',go,true);
+(function tick(){
+ var t=(t0===null)?-1:(performance.now()-t0)/1000;
+ for(var i=0;i<S.length;i++){
+  var o=S[i],a=0;
+  if(t>=o.a&&t<o.b){var m=Math.min(.25,(o.b-o.a)*.3);
+   var x=Math.min(1,Math.max(0,(t-o.a)/m)),y=Math.min(1,Math.max(0,(o.b-t)/m));
+   a=Math.min(x*x*(3-2*x),y*y*(3-2*y));}
+  els[i].style.opacity=a.toFixed(3);
+ }
+ requestAnimationFrame(tick);
+})();
+})();
+</script>
+</body>
+</html>
