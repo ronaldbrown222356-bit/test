@@ -116,7 +116,7 @@ for(let i=1;i<N;i++)radii[i]=Math.min(radii[i],radii[i-1]*.985);
 if(strong>.4&&springX>.7&&T-lastDetach>2.0){spawnShell(radii[0]);springX*=.4;springV=0;lastDetach=T;}
 for(let i=0;i<N;i++){if(radii[i]<MIN_SIZE)break;fill(cols[(ci+i)%cols.length]);ellipse(cx,cy,radii[i]*2,radii[i]*2);}}
 function windowResized(){resizeCanvas(windowWidth,windowHeight);layout();}
-const CAPS=[{a:1,b:3,warn:1},{a:3,b:7,t:'STROBOSCOPE',c:'#ffffff',s:7},{a:7,b:11,t:'COLOR',c:'#f018e8',s:8},{a:11,b:15,t:'SOUND',c:'#18b4e8',s:8},{a:15,b:19,t:'TOKEN',c:'#10d9b0',s:8},{a:19,b:23,t:'LAUNCH EVERY DAY',c:'#f018e8',s:4.5},{a:23,b:27,t:'LINK IN PROFILE',c:'#18b4e8',s:4.8},{a:27,b:29,t:'stroboscope.pages.dev',c:'#cbd4e6',s:4.2},{a:29,b:30,warn:1}];
+const CAPS=[{a:1,b:4,warn:1},{a:3,b:7,t:'STROBOSCOPE',c:'#ffffff',s:7},{a:7,b:11,t:'COLOR',c:'#f018e8',s:8},{a:11,b:15,t:'SOUND',c:'#18b4e8',s:8},{a:15,b:19,t:'TOKEN',c:'#10d9b0',s:8},{a:19,b:23,t:'LAUNCH EVERY DAY',c:'#f018e8',s:4.5},{a:23,b:27,t:'LINK IN PROFILE',c:'#18b4e8',s:4.8},{a:27,b:29,t:'stroboscope.pages.dev',c:'#cbd4e6',s:4.2},{a:29,b:30,warn:1}];
 let capEls=[];
 function buildCaptions(){const box=document.getElementById('captions');capEls=CAPS.map(o=>{const d=document.createElement('div');d.className='cap';
 if(o.warn){d.innerHTML='<span style="display:inline-block;width:0;height:0;border-left:.6em solid transparent;border-right:.6em solid transparent;border-bottom:1.05em solid #f59e0b;vertical-align:-.08em;margin-right:.45em"></span>Visual effects. Viewer discretion.';d.style.color='#fff';d.style.textShadow='0 3px 0 rgba(0,0,0,.85)';}
