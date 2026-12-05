@@ -89,8 +89,8 @@
     let cols = ['#FE00EC', '#049CE4', '#02C9AF', '#2B4F8D', '#011034', '#ffffff', '#FE00EC', '#049CE4', '#02C9AF', '#2B4F8D', '#011034'];
 
     const CENTER_Y = 0.35;   // центр круга: поднят на 15% высоты от середины
-    const PEAK = 1.8;        // максимальное усиление круга на бите
-    const FIT  = 0.94;       // запас до края экрана (6%)
+    const PEAK = 1.5;        // пульс на бите (меньше значение = крупнее круг в покое)
+    const FIT  = 0.96;       // запас до края экрана (4%)
     const MIN_SIZE = 8;
 
     let MAX_INIT_SIZE, cx, cy, maxR;
@@ -160,7 +160,7 @@
           else togglePause();
         }
         if (e.key === 'm' || e.key === 'M') toggleMute();
-        // Esc — просто выход из полного экрана, без перехода на index.html
+        // Esc — просто выход из полного экрана
       });
     }
 
@@ -173,7 +173,7 @@
     }
 
     function tryStartAudio() {
-      goFullscreen(); // сразу, пока есть жест пользователя
+      goFullscreen();
       if (isAudioStarted) return;
       if (!song || (!songFailed && (!songLoaded || !song.isLoaded()))) {
         pendingStart = true;
@@ -321,15 +321,15 @@
       layout();
     }
 
-    /* ===== ТИТРЫ: под кругом, не шире круга, синхронно со звуком ===== */
+    /* ===== ТИТРЫ: строго в пределах ширины круга ===== */
     const CAPS = [
       { a: 1,  b: 3,  warn: true },
-      { a: 3,  b: 7,  t: 'STROBOSCOPE',         c: '#ffffff', s: 7   },
-      { a: 7,  b: 11, t: 'COLOR',               c: '#f018e8', s: 8   },
-      { a: 11, b: 15, t: 'SOUND',               c: '#18b4e8', s: 8   },
-      { a: 15, b: 19, t: 'TOKEN',               c: '#10d9b0', s: 8   },
-      { a: 19, b: 23, t: 'LAUNCH EVERY DAY',    c: '#f018e8', s: 4.5 },
-      { a: 23, b: 27, t: 'LINK IN PROFILE',     c: '#18b4e8', s: 4.8 },
+      { a: 3,  b: 7,  t: 'STROBOSCOPE',           c: '#ffffff', s: 7   },
+      { a: 7,  b: 11, t: 'COLOR',                 c: '#f018e8', s: 8   },
+      { a: 11, b: 15, t: 'SOUND',                 c: '#18b4e8', s: 8   },
+      { a: 15, b: 19, t: 'TOKEN',                 c: '#10d9b0', s: 8   },
+      { a: 19, b: 23, t: 'LAUNCH EVERY DAY',      c: '#f018e8', s: 4.5 },
+      { a: 23, b: 27, t: 'LINK IN PROFILE',       c: '#18b4e8', s: 4.8 },
       { a: 27, b: 29, t: 'stroboscope.pages.dev', c: '#cbd4e6', s: 4.2 },
       { a: 29, b: 30, warn: true }
     ];
@@ -341,7 +341,7 @@
         const d = document.createElement('div');
         d.className = 'cap';
         if (o.warn) {
-          d.innerHTML = '<span style="display:inline-block;width:0;height:0;border-left:.6em solid transparent;border-right:.6em solid transparent;border-bottom:1.05em solid #f59e0b;vertical-align:-0.08em;margin-right:.45em"></span>Visual effects. Viewer discretion.';
+          d.innerHTML = '<span style="display:inline-block;width:0;height:0;border-left:.6em solid transparent;border-right:.6em solid transparent;border-bottom:1.05em solid #f59e0b;vertical-align:-0.08em;margin-right:.45em"></span>Визуальные эффекты. Просмотр на ваше усмотрение.';
           d.style.color = '#fff';
           d.style.textShadow = '0 3px 0 rgba(0,0,0,.85)';
         } else {
@@ -356,19 +356,38 @@
 
     function layoutCaptions() {
       if (!capEls.length || !MAX_INIT_SIZE) return;
-      const maxW = MAX_INIT_SIZE * 0.92;          // ширина круга в покое
+      // лимит ширины = диаметр круга в самой узкой фазе "дыхания"
+      const maxW = MAX_INIT_SIZE * 0.88;
       const zoneTop = cy + maxR;                  // низ круга на максимуме
       const ty = zoneTop + (height - zoneTop) * 0.30;
+
       for (let i = 0; i < CAPS.length; i++) {
         const o = CAPS[i], el = capEls[i];
-        const allow = o.warn ? width * 0.92 : maxW;
-        let fs = (o.warn ? 2.6 : o.s) * width / 100;
-        el.style.fontSize = fs + 'px';
         el.style.top = ty + 'px';
-        const w = el.offsetWidth;
-        if (w > allow) {
-          fs = fs * allow / w;
+
+        if (o.warn) {
+          // предупреждение: перенос на 2 строки внутри ширины круга
+          el.style.whiteSpace = 'normal';
+          el.style.width = maxW + 'px';
+          el.style.lineHeight = '1.3';
+          let fs = Math.min(2.8 * width / 100, maxW / 10);
           el.style.fontSize = fs + 'px';
+          let guard = 0;
+          while (el.scrollHeight > fs * 1.3 * 2.05 && guard++ < 24) {
+            fs *= 0.93;
+            el.style.fontSize = fs + 'px';
+          }
+        } else {
+          // слова: одна строка, авто-уменьшение до ширины круга
+          el.style.whiteSpace = 'nowrap';
+          el.style.width = 'auto';
+          let fs = o.s * width / 100;
+          el.style.fontSize = fs + 'px';
+          const w = el.offsetWidth;
+          if (w > maxW) {
+            fs = fs * maxW / w;
+            el.style.fontSize = fs + 'px';
+          }
         }
       }
     }
