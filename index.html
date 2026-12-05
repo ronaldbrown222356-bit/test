@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-<title>Stroboscope — Breath 1 Waves</title>
+<title>Stroboscope — Breath 2 Spectrum</title>
 <link rel="icon" type="image/png" sizes="16x16" href="favicon16x16.png">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.7.0/p5.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.7.0/addons/p5.sound.min.js"></script>
@@ -30,11 +30,11 @@ body.playing canvas{cursor:none}
 <div id="captions"></div>
 <script>
 const cols=['#FE00EC','#049CE4','#02C9AF','#2B4F8D','#011034','#ffffff','#FE00EC','#049CE4','#02C9AF','#2B4F8D','#011034'];
-const CENTER_Y=.35,RATIO=.88,MIN_SIZE=8;
+const CENTER_Y=.35,RATIO=.88,MIN_SIZE=8,B=18;
 let cx,cy,maxR,R0;
 let song,amplitude,fft,started=false,loaded=false,failed=false,pending=false,paused=false;
-let T=0,envB=0,envM=0,envH=0,mix=0,pB=.12,pM=.10,pH=.08,prevM=0,prevH=0,lastM=-9,lastH=-9,lastDetach=-9,colFloat=0;
-let waves=[],detached=[],hist=[],fallbackT0=null;
+let T=0,envB=0,envM=0,envH=0,mix=0,pB=.12,pM=.10,pH=.08,prevM=0,prevH=0,lastM=-9,lastH=-9,lastDetach=-9,colFloat=0,coreFlash=0;
+let bands=new Array(B).fill(.2),pb=new Array(B).fill(.08),detached=[],hist=[],fallbackT0=null;
 function layout(){cx=width/2;cy=height*CENTER_Y;maxR=min(width/2,cy);R0=maxR*.58;layoutCaptions();}
 function setup(){createCanvas(windowWidth,windowHeight);noStroke();layout();
 amplitude=new p5.Amplitude();amplitude.smooth(.5);fft=new p5.FFT(.6,1024);
@@ -51,9 +51,7 @@ function go(){if(started)return;started=true;fallbackT0=performance.now();safeLo
 function safeLoop(){if(failed||!song||!song.isLoaded())return;try{song.loop();}catch(e){}}
 function toggleMute(){if(!started||failed||!song||!song.isLoaded())return;song.isPlaying()?song.pause():safeLoop();}
 function togglePause(){paused=!paused;if(paused){if(song&&song.isLoaded())song.pause();}else safeLoop();}
-function onMid(f){waves.push({b:T,sp:12,amp:.09,w:2.5,dec:2});if(waves.length>8)waves.shift();}
-function onHigh(f){waves.push({b:T,sp:26,amp:.06,w:1.6,dec:3});if(waves.length>8)waves.shift();}
-function analyze(){fft.analyze();
+function analyze(){const sp=fft.analyze();
 const b=fft.getEnergy(20,140)/255,m=fft.getEnergy(400,2600)/255,h=fft.getEnergy(2600,12000)/255;
 pB=Math.max(pB*.995,b,.12);pM=Math.max(pM*.995,m,.10);pH=Math.max(pH*.995,h,.08);
 const bn=constrain(b/pB,0,1),mn=constrain(m/pM,0,1),hn=constrain(h/pH,0,1);
@@ -61,19 +59,24 @@ envB+=(bn-envB)*(bn>envB?.55:.06);
 envM+=(mn-envM)*(mn>envM?.6:.14);
 envH+=(hn-envH)*(hn>envH?.7:.18);
 const fM=Math.max(0,m-prevM),fH=Math.max(0,h-prevH);
-if(fM>.045&&m>.1&&T-lastM>.09){lastM=T;onMid(fM);}
-if(fH>.035&&h>.08&&T-lastH>.07){lastH=T;onHigh(fH);}
-prevM=m;prevH=h;}
+if(fH>.035&&h>.08&&T-lastH>.07){lastH=T;coreFlash=1;}
+prevM=m;prevH=h;
+let binHz=22050/sp.length;try{binHz=getAudioContext().sampleRate/2/sp.length;}catch(err){}
+for(let q=0;q<B;q++){const f0=200*Math.pow(60,q/B),f1=200*Math.pow(60,(q+1)/B);
+const i0=Math.floor(f0/binHz),i1=Math.max(i0+1,Math.floor(f1/binHz));let s=0,n=0;
+for(let i=i0;i<i1&&i<sp.length;i++){s+=sp[i]/255;n++;}
+const raw=n?s/n:0;pb[q]=Math.max(pb[q]*.995,raw,.08);
+bands[q]+=(constrain(raw/pb[q],0,1)-bands[q])*(raw>bands[q]*pb[q]?.65:.16);}}
 function detach(r,ci){const a=random(TWO_PI),sp=random(1,2.2);
 detached.push({x:cx,y:cy,r:r,th:r*(1-RATIO),col:cols[ci%cols.length],vx:cos(a)*sp,vy:sin(a)*sp,life:110,max:110});
 if(detached.length>6)detached.shift();}
 function draw(){background(0);updateCaptions();
 if(!paused){T+=deltaTime/1000;
 if(started&&!failed)analyze();
-else{envB+=(.15+.08*sin(T*1.2)-envB)*.05;envM+=(.25+.1*sin(T*1.7)-envM)*.05;envH+=(.15+.08*sin(T*2.3)-envH)*.05;}
+else{envB+=(.15+.08*sin(T*1.2)-envB)*.05;envM+=(.25+.1*sin(T*1.7)-envM)*.05;envH+=(.15+.08*sin(T*2.3)-envH)*.05;
+for(let q=0;q<B;q++)bands[q]+=(.25+.1*sin(T*2+q*.7)-bands[q])*.05;}
 mix=envM*.6+envH*.4;hist.push(mix);if(hist.length>200)hist.shift();
-colFloat+=.012+mix*.10;
-waves=waves.filter(w=>T-w.b<1.6);}
+colFloat+=.012+mix*.10;coreFlash*=.85;}
 const ci=floor(colFloat);
 let rOut=R0+(maxR-R0)*Math.pow(envB,1.35);
 if(rOut>=maxR-1.5&&T-lastDetach>.35){detach(rOut,ci);lastDetach=T;envB*=.5;rOut*=.90;}
@@ -84,12 +87,12 @@ ellipse(d.x,d.y,d.r*2,d.r*2);noStroke();
 if(d.life<=0)detached.splice(i,1);}
 const N=Math.ceil(Math.log(MIN_SIZE/rOut)/Math.log(RATIO));
 for(let i=0;i<N;i++){let m=0;const ramp=constrain((i-1)/3,0,1);
-if(ramp>0){const d=N-1-i;
-for(const w of waves){const age=T-w.b,p=age*w.sp;m+=w.amp*Math.exp(-age*w.dec)*Math.exp(-Math.pow(d-p,2)/w.w);}
-m+=envH*.035*sin(T*9+i*1.1);
-m=constrain(m,-.10,.10)*ramp;}
+if(ramp>0){const q=Math.min(B-1,Math.floor((i-2)/Math.max(1,N-2)*B));
+m=(bands[q]-.45)*.18*ramp;
+if(i>N-6)m+=envH*.04*sin(T*10+i);}
 const r=rOut*Math.pow(RATIO,i)*(1+m);
-fill(cols[(ci+i)%cols.length]);ellipse(cx,cy,r*2,r*2);}}
+fill(cols[(ci+i)%cols.length]);ellipse(cx,cy,r*2,r*2);}
+if(coreFlash>.03){fill(255,255,255,coreFlash*140);ellipse(cx,cy,rOut*.22,rOut*.22);}}
 function windowResized(){resizeCanvas(windowWidth,windowHeight);layout();}
 const CAPS=[{a:1,b:3,warn:1},{a:3,b:7,t:'STROBOSCOPE',c:'#ffffff',s:7},{a:7,b:11,t:'COLOR',c:'#f018e8',s:8},{a:11,b:15,t:'SOUND',c:'#18b4e8',s:8},{a:15,b:19,t:'TOKEN',c:'#10d9b0',s:8},{a:19,b:23,t:'LAUNCH EVERY DAY',c:'#f018e8',s:4.5},{a:23,b:27,t:'LINK IN PROFILE',c:'#18b4e8',s:4.8},{a:27,b:29,t:'stroboscope.pages.dev',c:'#cbd4e6',s:4.2},{a:29,b:30,warn:1}];
 let capEls=[];
