@@ -52,9 +52,6 @@
     }
     #playBtn .sticker.waiting { animation: blinkLoad 0.8s ease-in-out infinite; }
     @keyframes blinkLoad { 0%,100% { opacity: 1; } 50% { opacity: 0.45; } }
-
-    #captions { position: fixed; inset: 0; pointer-events: none; z-index: 99999; font-family: system-ui, "Segoe UI", Roboto, sans-serif; }
-    #captions .cap { position: absolute; left: 50%; transform: translate(-50%,-50%); text-align: center; opacity: 0; font-weight: 800; letter-spacing: .06em; }
   </style>
 </head>
 <body>
@@ -66,7 +63,6 @@
     </svg>
     <span class="sticker">PLAY</span>
   </button>
-  <div id="captions"></div>
 
   <script>
     let cols = ['#FE00EC', '#049CE4', '#02C9AF', '#2B4F8D', '#011034', '#ffffff', '#FE00EC', '#049CE4', '#02C9AF', '#2B4F8D', '#011034'];
@@ -84,97 +80,6 @@
     let lastDetachTime = 0;
     let songLoaded = false, songFailed = false, pendingStart = false;
 
-    /* === движение середины/центра + одна надпись === */
-    let T = 0, spec = null, fallbackT0 = null;
-    let waves = [], bassWaves = [];
-    let lastM = -9, lastH = -9, lastB2 = -9, prevHigh = -9, highRate = 2.2;
-    let mEnv = 0, hEnv = 0, pB2 = .12, pM2 = .12, pH2 = .12;
-    let fastM = 0, slowM = 0, fastH = 0, slowH = 0, fastB = 0, slowB = 0;
-    const CAPS = [{ a: 1, b: 4, warn: 1 }];
-    let capEls = [];
-
-    function bandAvg(lo, hi) {
-      if (!spec) return 0;
-      let binHz = 22050 / spec.length;
-      try { binHz = getAudioContext().sampleRate / 2 / spec.length; } catch (e) {}
-      const i0 = Math.floor(lo / binHz), i1 = Math.max(i0 + 1, Math.floor(hi / binHz));
-      let s = 0, n = 0;
-      for (let i = i0; i < i1 && i < spec.length; i++) { s += spec[i] / 255; n++; }
-      return n ? s / n : 0;
-    }
-    function analyzeInner() {
-      const bass = bandAvg(20, 140), mid = bandAvg(200, 2000), high = bandAvg(2000, 12000);
-      pB2 = Math.max(pB2 * .995, bass, .12); pM2 = Math.max(pM2 * .995, mid, .12); pH2 = Math.max(pH2 * .995, high, .12);
-      const b = constrain(bass / pB2, 0, 1), m = constrain(mid / pM2, 0, 1), h = constrain(high / pH2, 0, 1);
-      mEnv += (m - mEnv) * (m > mEnv ? .55 : .20); hEnv += (h - hEnv) * (h > hEnv ? .6 : .22);
-      fastM += (m - fastM) * .5;  slowM += (m - slowM) * .06;
-      fastH += (h - fastH) * .6;  slowH += (h - slowH) * .06;
-      fastB += (b - fastB) * .5;  slowB += (b - slowB) * .06;
-      if (fastM > slowM * 1.22 && fastM > .12 && T - lastM > .12) {
-        lastM = T; waves.push({ b: T, amp: constrain((fastM - slowM) * .5, .05, .12), spd: 2.2, dir: 1 });
-      }
-      if (fastH > slowH * 1.22 && fastH > .12 && T - lastH > .08) {
-        const iv = T - prevHigh; prevHigh = T;
-        highRate = constrain(map(iv, .10, .45, 3.4, 1.6), 1.6, 3.4);
-        lastH = T; waves.push({ b: T, amp: constrain((fastH - slowH) * .5, .04, .09), spd: highRate, dir: -1 });
-      }
-      if (fastB > slowB * 1.22 && fastB > .15 && T - lastB2 > .16) {
-        lastB2 = T; bassWaves.push({ b: T, amp: constrain(fastB, .3, 1) }); if (bassWaves.length > 3) bassWaves.shift();
-      }
-      if (waves.length > 10) waves.shift();
-      waves = waves.filter(w => T - w.b < 1.4); bassWaves = bassWaves.filter(w => T - w.b < 1.6);
-    }
-    function rippleDev(i) {
-      let d = 0;
-      for (const w of waves) { const age = T - w.b; if (age > 1.4) continue; d += w.amp * Math.sin(age * w.spd * 6 - w.dir * i * .6) * Math.exp(-age * 2.0); }
-      return d;
-    }
-    function bassWave(i) {
-      let d = 0;
-      for (const w of bassWaves) { const age = T - w.b; if (age > 1.6) continue; d += w.amp * .10 * Math.sin(age * 11 - i * .7) * Math.exp(-age * 2.0) * Math.exp(-i / 3.5); }
-      return d;
-    }
-    function innerDev(i) {
-      if (!(isAudioStarted && !songFailed)) return .03 * sin(T * 2 + i * .4);
-      return rippleDev(i) + bassWave(i);
-    }
-    function buildCaptions() {
-      const box = document.getElementById('captions');
-      capEls = CAPS.map(o => {
-        const d = document.createElement('div'); d.className = 'cap';
-        d.innerHTML = '<span style="display:inline-block;width:0;height:0;border-left:.6em solid transparent;border-right:.6em solid transparent;border-bottom:1.05em solid #f59e0b;vertical-align:-.08em;margin-right:.45em"></span>Visual effects. Viewer discretion.';
-        d.style.color = '#fff'; d.style.textShadow = '0 3px 0 rgba(0,0,0,.85)';
-        box.appendChild(d); return d;
-      });
-    }
-    function layoutCaptions() {
-      if (!capEls.length) return;
-      const el = capEls[0], maxW = width * .86;
-      el.style.top = (height * .90) + 'px';
-      el.style.whiteSpace = 'normal'; el.style.width = maxW + 'px'; el.style.lineHeight = '1.3';
-      let fs = Math.min(2.8 * width / 100, maxW / 10, height * .06);
-      el.style.fontSize = fs + 'px';
-      let g = 0;
-      while (el.scrollHeight > fs * 1.3 * 2.05 && g++ < 24) { fs *= .93; el.style.fontSize = fs + 'px'; }
-    }
-    function captionTime() {
-      if (!isAudioStarted) return -1;
-      if (!songFailed && song && song.isLoaded()) { try { return song.currentTime(); } catch (e) {} }
-      return (performance.now() - fallbackT0) / 1000;
-    }
-    function updateCaptions() {
-      const t = captionTime();
-      for (let i = 0; i < CAPS.length; i++) {
-        const o = CAPS[i]; let a = 0;
-        if (t >= o.a && t < o.b) {
-          const m = Math.min(.25, (o.b - o.a) * .3), x = Math.min(1, Math.max(0, (t - o.a) / m)), y = Math.min(1, Math.max(0, (o.b - t) / m));
-          a = Math.min(x * x * (3 - 2 * x), y * y * (3 - 2 * y));
-        }
-        capEls[i].style.opacity = a.toFixed(3);
-      }
-    }
-    /* === конец добавленного === */
-
     function setup() {
       let cnv = createCanvas(windowWidth, windowHeight);
       cnv.style('position', 'fixed');
@@ -185,7 +90,6 @@
       MAX_INIT_SIZE = max(width, height) * 0.45;
       MAX_ANGLE_STEP = PI / 20; MIN_SIZE = 8;
       initSize = MAX_INIT_SIZE; initAngle = 0; initColIndex = 0;
-      buildCaptions(); layoutCaptions();
 
       amplitude = new p5.Amplitude();
       amplitude.smooth(0.8);
@@ -239,7 +143,6 @@
       userStartAudio().then(() => {
         if (isAudioStarted) return;
         isAudioStarted = true;
-        fallbackT0 = performance.now();
         safeLoop();
         lastBurstTime = millis();
         document.getElementById('playBtn').classList.add('hidden');
@@ -248,7 +151,6 @@
       }).catch(() => {
         if (!isAudioStarted) {
           isAudioStarted = true;
-          fallbackT0 = performance.now();
           safeLoop();
           lastBurstTime = millis();
           document.getElementById('playBtn').classList.add('hidden');
@@ -284,7 +186,6 @@
     function analyzeAudio() {
       if (!isAudioStarted || !fft) return;
       const spectrum = fft.analyze();
-      spec = spectrum;
       const bins = spectrum.length;
       let bassSum = 0;
       const bassEnd = Math.floor(bins * 0.1);
@@ -305,15 +206,12 @@
 
     function draw() {
       background(0);
-      updateCaptions();
-      if (!isPaused) T += deltaTime / 1000;
       if (isPaused) {
         drawCirclesStatic(pausedLevel);
         return;
       }
       if (isAudioStarted && !songFailed) {
         analyzeAudio();
-        analyzeInner();
         let now = millis();
         let delta = abs(level - lastLevel);
         if (delta > 0.04 && level > 0.08 && now - lastBurstTime > minBurstInterval) {
@@ -332,7 +230,6 @@
       } else {
         level = 0.15 + 0.1 * sin(frameCount / 30);
         bassEnergy = 0;
-        waves = []; bassWaves = [];
       }
 
       for (let i = particles.length - 1; i >= 0; i--) {
@@ -391,14 +288,11 @@
       let colIndex = initColIndex;
       let size = initSize * map(currentLevel, 0, 0.6, 1, 1.8);
       let angle = initAngle;
-      let i = 0;
       while (size > MIN_SIZE) {
         push(); translate(width / 2, height / 2); rotate(angle);
         fill(cols[colIndex % cols.length]); ellipse(0, 0, size, size); pop();
         angle += angleStep * map(size, MIN_SIZE, MAX_INIT_SIZE * 1.5, 1, 0, false);
-        const dev = (i >= 2) ? innerDev(i) : 0;
-        size *= constrain(0.88 * (1 + dev), .72, .96);
-        colIndex++; i++;
+        size *= 0.88; colIndex++;
       }
     }
 
@@ -407,14 +301,11 @@
       let colIndex = initColIndex;
       let size = initSize * map(currentLevel, 0, 0.5, 1, 1.5);
       let angle = initAngle;
-      let i = 0;
       while (size > MIN_SIZE) {
         push(); translate(width / 2, height / 2); rotate(angle);
         fill(cols[colIndex % cols.length]); ellipse(0, 0, size, size); pop();
         angle += angleStep * map(size, MIN_SIZE, MAX_INIT_SIZE * 1.5, 1, 0, false);
-        const dev = (i >= 2) ? innerDev(i) : 0;
-        size *= constrain(0.88 * (1 + dev), .72, .96);
-        colIndex++; i++;
+        size *= 0.88; colIndex++;
       }
     }
 
@@ -441,7 +332,8 @@
       isDead() { return this.lifespan < 0; }
     }
 
-    function windowResized() { resizeCanvas(windowWidth, windowHeight); layoutCaptions(); }
+    function windowResized() { resizeCanvas(windowWidth, windowHeight); }
   </script>
 </body>
 </html>
+
