@@ -84,12 +84,13 @@
     let lastDetachTime = 0;
     let songLoaded = false, songFailed = false, pendingStart = false;
 
-    /* === движение середины/центра + одна надпись === */
+    /* === дыхание всего туннеля: бас снаружи (как было), середина в средних кольцах, верх в центре === */
     let T = 0, spec = null, fallbackT0 = null;
-    let waves = [], bassWaves = [];
-    let lastM = -9, lastH = -9, lastB2 = -9, prevHigh = -9, highRate = 2.2;
-    let mEnv = 0, hEnv = 0, pB2 = .12, pM2 = .12, pH2 = .12;
-    let fastM = 0, slowM = 0, fastH = 0, slowH = 0, fastB = 0, slowB = 0;
+    let mEnv = 0, hEnv = 0, pM2 = .12, pH2 = .12;
+    let fastM = 0, slowM = 0, fastH = 0, slowH = 0;
+    let mImp = 0, hImp = 0, mWaveT = -9, hWaveT = -9, hSpd = 4.5;
+    let lastM = -9, lastH = -9, prevHigh = -9;
+    let mS = [], hS = [], lastD = [];   // пружины по кольцам + кэш отклонений для паузы
     const CAPS = [{ a: 1, b: 4, warn: 1 }];
     let capEls = [];
 
@@ -103,40 +104,53 @@
       return n ? s / n : 0;
     }
     function analyzeInner() {
-      const bass = bandAvg(20, 140), mid = bandAvg(200, 2000), high = bandAvg(2000, 12000);
-      pB2 = Math.max(pB2 * .995, bass, .12); pM2 = Math.max(pM2 * .995, mid, .12); pH2 = Math.max(pH2 * .995, high, .12);
-      const b = constrain(bass / pB2, 0, 1), m = constrain(mid / pM2, 0, 1), h = constrain(high / pH2, 0, 1);
-      mEnv += (m - mEnv) * (m > mEnv ? .55 : .20); hEnv += (h - hEnv) * (h > hEnv ? .6 : .22);
-      fastM += (m - fastM) * .5;  slowM += (m - slowM) * .06;
-      fastH += (h - fastH) * .6;  slowH += (h - slowH) * .06;
-      fastB += (b - fastB) * .5;  slowB += (b - slowB) * .06;
+      const mid = bandAvg(200, 2000), high = bandAvg(2000, 12000);
+      pM2 = Math.max(pM2 * .995, mid, .12); pH2 = Math.max(pH2 * .995, high, .12);
+      const m = constrain(mid / pM2, 0, 1), h = constrain(high / pH2, 0, 1);
+      mEnv += (m - mEnv) * (m > mEnv ? .5 : .12);
+      hEnv += (h - hEnv) * (h > hEnv ? .6 : .16);
+      fastM += (m - fastM) * .5; slowM += (m - slowM) * .06;
+      fastH += (h - fastH) * .6; slowH += (h - slowH) * .06;
       if (fastM > slowM * 1.22 && fastM > .12 && T - lastM > .12) {
-        lastM = T; waves.push({ b: T, amp: constrain((fastM - slowM) * .5, .05, .12), spd: 2.2, dir: 1 });
+        lastM = T; mWaveT = T; mImp = constrain((fastM - slowM) * 1.4, .25, 1);
       }
       if (fastH > slowH * 1.22 && fastH > .12 && T - lastH > .08) {
         const iv = T - prevHigh; prevHigh = T;
-        highRate = constrain(map(iv, .10, .45, 3.4, 1.6), 1.6, 3.4);
-        lastH = T; waves.push({ b: T, amp: constrain((fastH - slowH) * .5, .04, .09), spd: highRate, dir: -1 });
+        hSpd = constrain(map(iv, .10, .45, 6, 3.4), 3.4, 6);
+        lastH = T; hWaveT = T; hImp = constrain((fastH - slowH) * 1.4, .25, 1);
       }
-      if (fastB > slowB * 1.22 && fastB > .15 && T - lastB2 > .16) {
-        lastB2 = T; bassWaves.push({ b: T, amp: constrain(fastB, .3, 1) }); if (bassWaves.length > 3) bassWaves.shift();
-      }
-      if (waves.length > 10) waves.shift();
-      waves = waves.filter(w => T - w.b < 1.4); bassWaves = bassWaves.filter(w => T - w.b < 1.6);
+      mImp *= .90; hImp *= .88;
     }
-    function rippleDev(i) {
-      let d = 0;
-      for (const w of waves) { const age = T - w.b; if (age > 1.4) continue; d += w.amp * Math.sin(age * w.spd * 6 - w.dir * i * .6) * Math.exp(-age * 2.0); }
+    /* пружина кольца: цель = волна * огибающая + импульс onset; overshoot даёт "пружинит" */
+    function ringOffset(i, band, wM, wH) {
+      let s = mS[i]; if (!s) s = mS[i] = { x: 0, v: 0 };
+      const phM = i * .5 - (T - mWaveT) * 2.6;
+      const tgtM = wM * band * ((mEnv * .30 + mImp * .55) * Math.sin(phM) + mEnv * .22);
+      s.v += (tgtM - s.x) * .12; s.v *= .80; s.x += s.v;
+
+      let t = hS[i]; if (!t) t = hS[i] = { x: 0, v: 0 };
+      const phH = i * .85 - (T - hWaveT) * hSpd;
+      const tgtH = wH * band * ((hEnv * .28 + hImp * .50) * Math.sin(phH) + hEnv * .26);
+      t.v += (tgtH - t.x) * .22; t.v *= .70; t.x += t.v;
+
+      const d = constrain(s.x + t.x, -band * .5, band * .5);
+      lastD[i] = d;
       return d;
     }
-    function bassWave(i) {
-      let d = 0;
-      for (const w of bassWaves) { const age = T - w.b; if (age > 1.6) continue; d += w.amp * .10 * Math.sin(age * 11 - i * .7) * Math.exp(-age * 2.0) * Math.exp(-i / 3.5); }
-      return d;
-    }
-    function innerDev(i) {
-      if (!(isAudioStarted && !songFailed)) return .03 * sin(T * 2 + i * .4);
-      return rippleDev(i) + bassWave(i);
+    function ringRadii(size0) {
+      const out = [];
+      const N = Math.max(2, Math.ceil(Math.log(MIN_SIZE / size0) / Math.log(0.88)));
+      let size = size0, i = 0;
+      while (size > MIN_SIZE) {
+        const band = size * 0.12;
+        const u = i / (N - 1);                       // 0 = наружка, 1 = центр
+        const wM = Math.exp(-Math.pow((u - .45) / .28, 2));
+        const wH = Math.exp(-Math.pow((u - .85) / .22, 2));
+        const d = isPaused ? (lastD[i] || 0) : ringOffset(i, band, wM, wH);
+        out.push({ d: size + d, base: size });
+        size *= 0.88; i++;
+      }
+      return out;
     }
     function buildCaptions() {
       const box = document.getElementById('captions');
@@ -332,7 +346,9 @@
       } else {
         level = 0.15 + 0.1 * sin(frameCount / 30);
         bassEnergy = 0;
-        waves = []; bassWaves = [];
+        mEnv += (.25 + .10 * sin(T * 1.5) - mEnv) * .05;
+        hEnv += (.18 + .08 * sin(T * 2.2) - hEnv) * .05;
+        mImp *= .90; hImp *= .88;
       }
 
       for (let i = particles.length - 1; i >= 0; i--) {
@@ -388,33 +404,23 @@
     function drawCirclesBeat(currentLevel) {
       let count = sin(frameCount / 150);
       let angleStep = PI / 20 * count;
-      let colIndex = initColIndex;
-      let size = initSize * map(currentLevel, 0, 0.6, 1, 1.8);
       let angle = initAngle;
-      let i = 0;
-      while (size > MIN_SIZE) {
+      const rings = ringRadii(initSize * map(currentLevel, 0, 0.6, 1, 1.8));
+      for (let i = 0; i < rings.length; i++) {
         push(); translate(width / 2, height / 2); rotate(angle);
-        fill(cols[colIndex % cols.length]); ellipse(0, 0, size, size); pop();
-        angle += angleStep * map(size, MIN_SIZE, MAX_INIT_SIZE * 1.5, 1, 0, false);
-        const dev = (i >= 2) ? innerDev(i) : 0;
-        size *= constrain(0.88 * (1 + dev), .72, .96);
-        colIndex++; i++;
+        fill(cols[(initColIndex + i) % cols.length]); ellipse(0, 0, rings[i].d, rings[i].d); pop();
+        angle += angleStep * map(rings[i].base, MIN_SIZE, MAX_INIT_SIZE * 1.5, 1, 0, false);
       }
     }
 
     function drawCirclesStatic(currentLevel) {
       let angleStep = PI / 20;
-      let colIndex = initColIndex;
-      let size = initSize * map(currentLevel, 0, 0.5, 1, 1.5);
       let angle = initAngle;
-      let i = 0;
-      while (size > MIN_SIZE) {
+      const rings = ringRadii(initSize * map(currentLevel, 0, 0.5, 1, 1.5));
+      for (let i = 0; i < rings.length; i++) {
         push(); translate(width / 2, height / 2); rotate(angle);
-        fill(cols[colIndex % cols.length]); ellipse(0, 0, size, size); pop();
-        angle += angleStep * map(size, MIN_SIZE, MAX_INIT_SIZE * 1.5, 1, 0, false);
-        const dev = (i >= 2) ? innerDev(i) : 0;
-        size *= constrain(0.88 * (1 + dev), .72, .96);
-        colIndex++; i++;
+        fill(cols[(initColIndex + i) % cols.length]); ellipse(0, 0, rings[i].d, rings[i].d); pop();
+        angle += angleStep * map(rings[i].base, MIN_SIZE, MAX_INIT_SIZE * 1.5, 1, 0, false);
       }
     }
 
