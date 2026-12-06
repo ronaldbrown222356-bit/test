@@ -70,8 +70,8 @@
 
   <script>
     let cols = ['#FE00EC', '#049CE4', '#02C9AF', '#2B4F8D', '#011034', '#ffffff', '#FE00EC', '#049CE4', '#02C9AF', '#2B4F8D', '#011034'];
-    let MAX_INIT_SIZE, MAX_ANGLE_STEP, MIN_SIZE;
-    let initSize, initAngle, initColIndex;
+    let MAX_INIT_SIZE, MIN_SIZE;
+    let initSize, initColIndex;
     let isPaused = false, pausedLevel = 0;
     let song, amplitude, fft, level = 0, lastLevel = 0;
     let particles = [], lastBurstTime = 0, minBurstInterval = 300;
@@ -79,23 +79,23 @@
     let detachedCircles = [];
     let DETACH_LIFE = 240;
     let bassEnergy = 0, prevBassEnergy = 0;
-    let beatDetected = false, beatDecay = 0;
+    let beatDecay = 0;
     let smoothLevel = 0, pulseIntensity = 0;
     let lastDetachTime = 0;
     let songLoaded = false, songFailed = false, pendingStart = false;
 
-    /* === дыхание туннеля ЗОНАМИ ===
+    /* === дыхание туннеля ЗОНАМИ, привязанное к ГРУВУ (темпу), а не к каждой атаке ===
        наружка (u<0.18): только бас/level, как было;
-       средняя зона (u>0.30): общий масштаб до +35% на пружине от СЕРЕДИНЫ;
-       ядро (u>0.70): масштаб до +45% от ВЕРХА + орбита + белая вспышка на хэты;
-       сверху — бегущая волна-деталь по кольцам */
+       средняя зона (u>0.30): медленная волна по ДОЛЕ (темп) + лёгкий акцент на удары середины;
+       ядро (u>0.70): мягкий пульс от верха + плавная орбита + умеренная подсветка (без частых вспышек) */
     let T = 0, spec = null, fallbackT0 = null;
     let mEnv = 0, hEnv = 0, pM2 = .12, pH2 = .12;
     let fastM = 0, slowM = 0, fastH = 0, slowH = 0;
-    let lastM = -9, lastH = -9, prevHigh = -9, hSpd = 5;
+    let lastM = -9, lastH = -9, prevHigh = -9;
     let pulsesM = [], pulsesH = [];
-    let mM = { x: 0, v: 0 }, hM = { x: 0, v: 0 }, coreFlash = 0;
-    let lastMM = 0, lastHM = 0, lastCF = 0;
+    let beatTimes = [], tempo = 2.0, phase = 0;     // оценка темпа и фаза доли
+    let mM = { x: 0, v: 0 }, hM = { x: 0, v: 0 }, coreGlow = 0;
+    let lastMM = 0, lastHM = 0, lastCG = 0;
     let colC = [], whiteC = null;
     const CAPS = [{ a: 1, b: 4, warn: 1 }];
     let capEls = [];
@@ -113,8 +113,8 @@
       let s = 0;
       for (const p of arr) {
         const t = T - p.b;
-        if (t <= 0 || t > 1.2) continue;
-        const rate = 8;
+        if (t <= 0 || t > 1.4) continue;
+        const rate = 6;
         s += p.amp * (t * rate) * Math.exp(-t * rate + 1);
       }
       return Math.min(s, 1.2);
@@ -123,42 +123,58 @@
       const mid = bandAvg(200, 2000), high = bandAvg(2000, 12000);
       pM2 = Math.max(pM2 * .995, mid, .12); pH2 = Math.max(pH2 * .995, high, .12);
       const m = constrain(mid / pM2, 0, 1), h = constrain(high / pH2, 0, 1);
-      mEnv += (m - mEnv) * (m > mEnv ? .5 : .20);
-      hEnv += (h - hEnv) * (h > hEnv ? .6 : .24);
+      mEnv += (m - mEnv) * (m > mEnv ? .45 : .16);
+      hEnv += (h - hEnv) * (h > hEnv ? .5 : .18);
       fastM += (m - fastM) * .5; slowM += (m - slowM) * .06;
       fastH += (h - fastH) * .6; slowH += (h - slowH) * .06;
-      if (fastM > slowM * 1.12 && fastM > .08 && T - lastM > .09) {
+      // удары середины — реже и крупнее, чтобы не дрожать между долями
+      if (fastM > slowM * 1.18 && fastM > .12 && T - lastM > .16) {
         lastM = T;
-        pulsesM.push({ b: T, amp: constrain((fastM - slowM) * 2.6, .4, 1) });
-        if (pulsesM.length > 6) pulsesM.shift();
+        pulsesM.push({ b: T, amp: constrain((fastM - slowM) * 2.4, .4, 1) });
+        if (pulsesM.length > 5) pulsesM.shift();
+        beatTimes.push(T); while (beatTimes.length > 8) beatTimes.shift();
+        if (beatTimes.length >= 4) {
+          let sum = 0; for (let k = 1; k < beatTimes.length; k++) sum += beatTimes[k] - beatTimes[k - 1];
+          const avg = sum / (beatTimes.length - 1);
+          tempo += (constrain(1 / avg, 1.2, 4.0) - tempo) * .25;   // плавная подстройка темпа
+        }
       }
-      if (fastH > slowH * 1.12 && fastH > .08 && T - lastH > .05) {
+      if (fastH > slowH * 1.18 && fastH > .12 && T - lastH > .12) {
         const iv = T - prevHigh; prevHigh = T;
-        hSpd = constrain(map(iv, .10, .45, 7, 4), 4, 7);
-        lastH = T; coreFlash = 1;
-        pulsesH.push({ b: T, amp: constrain((fastH - slowH) * 2.6, .4, 1) });
-        if (pulsesH.length > 6) pulsesH.shift();
+        lastH = T;
+        pulsesH.push({ b: T, amp: constrain((fastH - slowH) * 2.2, .35, .9) });
+        if (pulsesH.length > 5) pulsesH.shift();
       }
-      pulsesM = pulsesM.filter(p => T - p.b < 1.2);
-      pulsesH = pulsesH.filter(p => T - p.b < 1.2);
-      stepSprings(constrain(mEnv * .10 + .30 * pulseGlobal(pulsesM), 0, .35),
-                  constrain(hEnv * .12 + .40 * pulseGlobal(pulsesH), 0, .45));
+      pulsesM = pulsesM.filter(p => T - p.b < 1.4);
+      pulsesH = pulsesH.filter(p => T - p.b < 1.4);
+
+      // фаза доли: 0..1 за один бит, привязана к оценённому темпу
+      phase += deltaTime / 1000 * tempo; phase -= Math.floor(phase);
+      const groove = 0.5 - 0.5 * Math.cos(phase * Math.PI * 2);   // плавный « вдох-выдох» в такт
+      const mAccent = pulseGlobal(pulsesM);
+      const hAccent = pulseGlobal(pulsesH);
+
+      // середина: медленный грув + лёгкий акцент на удар (не дрожит)
+      const mT = constrain(mEnv * .12 + .34 * groove + .14 * mAccent, 0, .42);
+      // ядро: мягкий пульс верха + доля
+      const hT = constrain(hEnv * .12 + .30 * groove + .16 * hAccent, 0, .45);
+      stepSprings(mT, hT);
+      coreGlow += (constrain(hAccent * .5 + groove * .25, 0, .6) - coreGlow) * .12;  // плавная подсветка
+      lastMM = mM.x; lastHM = hM.x; lastCG = coreGlow;
     }
     function stepSprings(mT, hT) {
-      mM.v += (mT - mM.x) * .22; mM.v *= .76; mM.x += mM.v; mM.x = constrain(mM.x, -.12, .35);
-      hM.v += (hT - hM.x) * .30; hM.v *= .72; hM.x += hM.v; hM.x = constrain(hM.x, -.15, .45);
-      coreFlash *= .85;
-      lastMM = mM.x; lastHM = hM.x; lastCF = coreFlash;
+      mM.v += (mT - mM.x) * .14; mM.v *= .82; mM.x += mM.v; mM.x = constrain(mM.x, -.10, .42);  // мягкая пружина
+      hM.v += (hT - hM.x) * .16; hM.v *= .80; hM.x += hM.v; hM.x = constrain(hM.x, -.12, .45);
     }
     function cum(u, c, w) { const x = constrain((u - (c - w / 2)) / w, 0, 1); return x * x * (3 - 2 * x); }
     function pulseSum(arr, i, N, kind) {
       let s = 0;
       const midIdx = Math.round(N * .45);
       for (const p of arr) {
-        const delay = (kind === 'M') ? Math.abs(i - midIdx) * .022 : (N - 1 - i) * .014;
+        const delay = (kind === 'M') ? Math.abs(i - midIdx) * .024 : (N - 1 - i) * .016;
         const t = (T - p.b) - delay;
-        if (t <= 0 || t > 1.2) continue;
-        const rate = (kind === 'M') ? 7 : 10;
+        if (t <= 0 || t > 1.4) continue;
+        const rate = (kind === 'M') ? 6 : 8;
         s += p.amp * (t * rate) * Math.exp(-t * rate + 1);
       }
       return s;
@@ -168,8 +184,8 @@
       const N = Math.max(2, Math.ceil(Math.log(MIN_SIZE / size0) / Math.log(0.88)));
       const mm = isPaused ? lastMM : mM.x;
       const hm = isPaused ? lastHM : hM.x;
-      const cf = isPaused ? lastCF : coreFlash;
-      const wobX = Math.sin(T * 6.3), wobY = Math.cos(T * 5.1);
+      const cg = isPaused ? lastCG : coreGlow;
+      const wobX = Math.sin(T * 2.1), wobY = Math.cos(T * 1.7);   // медленная орбита ядра
       let size = size0, i = 0;
       while (size > MIN_SIZE) {
         const u = i / (N - 1);
@@ -177,15 +193,15 @@
         const wh = cum(u, .70, .25);
         const band = size * .12;
         const tM = pulseSum(pulsesM, i, N, 'M'), tH = pulseSum(pulsesH, i, N, 'H');
-        const add = band * (.45 * tM * wm + .55 * tH * wh);
+        const add = band * (.40 * tM * wm + .45 * tH * wh);
         const M = 1 + mm * wm + hm * wh;
-        const wob = wh * hm * 16;
+        const wob = wh * hm * 12;
         out.push({
           d: size * M + add,
           base: size,
           ox: wob * wobX,
           oy: wob * wobY,
-          mix: constrain(cf * .55 * ((u - .72) / .28), 0, .55)
+          mix: constrain(cg * .40 * ((u - .74) / .26), 0, .40)   // умеренная, плавная подсветка
         });
         size *= 0.88; i++;
       }
@@ -238,8 +254,8 @@
       colC = cols.map(c => color(c));
       whiteC = color('#ffffff');
       MAX_INIT_SIZE = max(width, height) * 0.45;
-      MAX_ANGLE_STEP = PI / 20; MIN_SIZE = 8;
-      initSize = MAX_INIT_SIZE; initAngle = 0; initColIndex = 0;
+      MIN_SIZE = 8;
+      initSize = MAX_INIT_SIZE; initColIndex = 0;
       buildCaptions(); layoutCaptions();
 
       amplitude = new p5.Amplitude();
@@ -346,10 +362,7 @@
       for (let i = 0; i < bassEnd; i++) bassSum += spectrum[i] / 255;
       bassEnergy = bassSum / bassEnd;
       const bassDelta = bassEnergy - prevBassEnergy;
-      if (bassDelta > 0.06 && bassEnergy > 0.12) {
-        beatDetected = true;
-        beatDecay = 1.0;
-      }
+      if (bassDelta > 0.06 && bassEnergy > 0.12) beatDecay = 1.0;
       prevBassEnergy = bassEnergy;
       beatDecay *= 0.92;
       const rawLevel = amplitude.getLevel();
@@ -390,7 +403,11 @@
         mEnv += (.25 + .10 * sin(T * 1.5) - mEnv) * .05;
         hEnv += (.18 + .08 * sin(T * 2.2) - hEnv) * .05;
         pulsesM = []; pulsesH = [];
-        stepSprings(.06 + .04 * sin(T * 1.5), .05 + .04 * sin(T * 2.2));
+        phase += deltaTime / 1000 * 2.0; phase -= Math.floor(phase);
+        const groove = 0.5 - 0.5 * Math.cos(phase * Math.PI * 2);
+        stepSprings(.10 + .20 * groove, .08 + .18 * groove);
+        coreGlow += ((.2 + .2 * groove) - coreGlow) * .12;
+        lastMM = mM.x; lastHM = hM.x; lastCG = coreGlow;
       }
 
       for (let i = particles.length - 1; i >= 0; i--) {
@@ -400,8 +417,7 @@
       drawCirclesBeat(level);
       drawDetached();
 
-      let count = sin(frameCount / 150);
-      initSize -= MAX_INIT_SIZE * 0.00104 * (10 + abs(count));
+      initSize -= MAX_INIT_SIZE * 0.00104 * (10 + abs(sin(frameCount / 150)));
       if (initSize < MAX_INIT_SIZE * 0.88) {
         initSize /= 0.88;
         initColIndex = (initColIndex + cols.length - 1) % cols.length;
