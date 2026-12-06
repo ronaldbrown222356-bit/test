@@ -12,21 +12,43 @@
     canvas { display: block; position: fixed; top: 0; left: 0; z-index: 1; }
 
     #playBtn {
-      position: fixed; right: 30px; bottom: 26px; z-index: 1000;
-      background: transparent; border: none; padding: 0; cursor: pointer;
-      transform: rotate(-5deg); transition: transform .2s ease, opacity .4s ease;
+      position: fixed;
+      right: 30px;
+      bottom: 26px;
+      z-index: 1000;
+      background: transparent;
+      border: none;
+      padding: 0;
+      cursor: pointer;
+      transform: rotate(-5deg);
+      transition: transform .2s ease, opacity .4s ease;
     }
     #playBtn:hover  { transform: rotate(-5deg) scale(1.07); }
     #playBtn:active { transform: rotate(-5deg) scale(.95); }
     #playBtn.hidden { opacity: 0; pointer-events: none; }
-    #playBtn .scribble { position: absolute; left: -14px; top: -10px; width: calc(100% + 28px); height: calc(100% + 20px); z-index: -1; }
+
+    #playBtn .scribble {
+      position: absolute;
+      left: -14px;
+      top: -10px;
+      width: calc(100% + 28px);
+      height: calc(100% + 20px);
+      z-index: -1;
+    }
     #playBtn .sticker {
-      position: relative; display: inline-block;
+      position: relative;
+      display: inline-block;
       font-family: Impact, 'Arial Black', Haettenschweiler, sans-serif;
-      font-size: 36px; letter-spacing: 3px; color: #fff; background: #000;
-      padding: 4px 20px 8px; border: 3px solid #fff;
+      font-size: 36px;
+      letter-spacing: 3px;
+      color: #fff;
+      background: #000;
+      padding: 4px 20px 8px;
+      border: 3px solid #fff;
       border-radius: 24px 18px 26px 16px / 18px 26px 16px 24px;
-      transform: skewX(-8deg); text-shadow: 0 0 1px #fff; white-space: nowrap;
+      transform: skewX(-8deg);
+      text-shadow: 0 0 1px #fff;
+      white-space: nowrap;
     }
     #playBtn .sticker.waiting { animation: blinkLoad 0.8s ease-in-out infinite; }
     @keyframes blinkLoad { 0%,100% { opacity: 1; } 50% { opacity: 0.45; } }
@@ -56,109 +78,74 @@
     let isAudioStarted = false;
     let detachedCircles = [];
     let DETACH_LIFE = 240;
-    let bassEnergy = 0, prevBassEnergy = 0, beatDecay = 0;
-    let smoothLevel = 0, pulseIntensity = 0, lastDetachTime = 0;
+    let bassEnergy = 0, prevBassEnergy = 0;
+    let beatDecay = 0;
+    let smoothLevel = 0, pulseIntensity = 0;
+    let lastDetachTime = 0;
     let songLoaded = false, songFailed = false, pendingStart = false;
 
-    /* === КАЖДОЕ КОЛЬЦО = СВОЯ ПОЛОСА СПЕКТРА, НО С ЖЁСТКИМ ЛИМИТОМ ЭКРАНА ===
-       - внешний край туннеля НИКОГДА не выходит за min(w,h)/2  -> форма круга сохранена;
-       - середина (mid) и центр (high) получают АБСОЛЮТНЫЙ сдвиг в пикселях -> видно даже в центре;
-       - ядро: белая вспышка на удар верха (фишка). Наружка = бас/level, не тронута. */
+    /* === СЕРЕДИНА и ЦЕНТР: прямые огибающие своих полос, сильно усиленные, быстрая атака.
+       Середина (u>0.30) ходит от mid, ядро (u>0.72) от high + белая вспышка на удар.
+       Никакой ряби/шоковых колец. Наружка (u<0.18) = только бас/level, не тронута. */
     let T = 0, spec = null, fallbackT0 = null;
-    const NB = 26, FMIN = 40, FMAX = 12000;
-    let bandE = new Array(NB).fill(0);
-    let bandPk = new Array(NB).fill(.1);
-    let ringX = new Array(NB).fill(0);   // пружина полосы (0..~1)
-    let ringV = new Array(NB).fill(0);
-    let fastH = 0, slowH = 0, lastH = -9, coreGlow = 0, lastCG = 0;
+    let mF = 0, hF = 0, pM2 = .12, pH2 = .12;
+    let fastH = 0, slowH = 0, lastH = -9;
+    let mM = { x: 0, v: 0 }, hM = { x: 0, v: 0 }, coreGlow = 0;
+    let lastMM = 0, lastHM = 0, lastCG = 0;
     let colC = [], whiteC = null;
     const CAPS = [{ a: 1, b: 4, warn: 1 }];
     let capEls = [];
 
-    function bandEnergy(k) {
+    function bandAvg(lo, hi) {
       if (!spec) return 0;
       let binHz = 22050 / spec.length;
       try { binHz = getAudioContext().sampleRate / 2 / spec.length; } catch (e) {}
-      const f0 = FMIN * Math.pow(FMAX / FMIN, k / NB);
-      const f1 = FMIN * Math.pow(FMAX / FMIN, (k + 1) / NB);
-      const i0 = Math.floor(f0 / binHz), i1 = Math.max(i0 + 1, Math.floor(f1 / binHz));
+      const i0 = Math.floor(lo / binHz), i1 = Math.max(i0 + 1, Math.floor(hi / binHz));
       let s = 0, n = 0;
       for (let i = i0; i < i1 && i < spec.length; i++) { s += spec[i] / 255; n++; }
       return n ? s / n : 0;
     }
-    function bandAvgHi() { return bandEnergy(NB - 2) * .5 + bandEnergy(NB - 1) * .5; }
-    let pHi = .12;
     function analyzeInner() {
-      const high = bandAvgHi();
-      for (let k = 0; k < NB; k++) {
-        const raw = bandEnergy(k);
-        bandPk[k] = Math.max(bandPk[k] * .993, raw, .08);
-        const e = constrain(raw / bandPk[k], 0, 1);
-        bandE[k] += (e - bandE[k]) * (e > bandE[k] ? .7 : .2);
-        const target = constrain(bandE[k] * .9, 0, 1);
-        ringV[k] += (target - ringX[k]) * .34; ringV[k] *= .70;
-        ringX[k] += ringV[k]; ringX[k] = constrain(ringX[k], 0, 1);
-      }
-      const pH2 = Math.max(pHi * .995, high, .10); pHi = pH2;
-      const h = constrain(high / pHi, 0, 1);
+      const mid = bandAvg(200, 2000), high = bandAvg(2000, 12000);
+      pM2 = Math.max(pM2 * .995, mid, .10); pH2 = Math.max(pH2 * .995, high, .10);
+      const m = constrain(mid / pM2, 0, 1), h = constrain(high / pH2, 0, 1);
+      mF += (m - mF) * (m > mF ? .75 : .18);     // очень быстрая атака середины
+      hF += (h - hF) * (h > hF ? .80 : .22);     // очень быстрая атака верха
       fastH += (h - fastH) * .6; slowH += (h - slowH) * .06;
       if (fastH > slowH * 1.2 && fastH > .10 && T - lastH > .09) {
-        lastH = T; coreGlow = 1;
-        for (let k = Math.round(NB * .72); k < NB; k++) ringV[k] += .18;
+        lastH = T; hM.v += .18; coreGlow = 1;     // панч ядра + вспышка на удар верха
       }
-      coreGlow *= .80; lastCG = coreGlow;
+      // цели = усиленная огибающая (в такт, крупно)
+      stepSprings(constrain(mF * .75, 0, .70), constrain(hF * .85, 0, .80));
+      coreGlow *= .78;
+      lastMM = mM.x; lastHM = hM.x; lastCG = coreGlow;
+    }
+    function stepSprings(mT, hT) {
+      mM.v += (mT - mM.x) * .30; mM.v *= .72; mM.x += mM.v; mM.x = constrain(mM.x, -.12, .75);
+      hM.v += (hT - hM.x) * .34; hM.v *= .70; hM.x += hM.v; hM.x = constrain(hM.x, -.15, .85);
     }
     function cum(u, c, w) { const x = constrain((u - (c - w / 2)) / w, 0, 1); return x * x * (3 - 2 * x); }
-
     function ringRadii(size0) {
-      const N = Math.max(2, Math.ceil(Math.log(MIN_SIZE / size0) / Math.log(0.88)));
-      const halfLimit = Math.min(width, height) / 2;     // жёсткий предел экрана
-      const cg = isPaused ? lastCG : coreGlow;
-
-      // 1) базовые геометрические радиусы + музыкальные множители полос
-      const baseR = [], mult = [];
-      let s = size0 / 2;
-      for (let i = 0; i < N; i++) {
-        const u = i / (N - 1);
-        const k = Math.min(NB - 1, Math.round((1 - u) * (NB - 1)));
-        const dev = isPaused ? 0 : ringX[k];
-        baseR.push(s);
-        mult.push(1 + dev * .55);     // до +55% от своей полосы
-        s *= 0.88;
-      }
-      // 2) абсолютный пиксельный сдвиг для центра/середины (виден даже на мелких кольцах)
-      const pixShift = [];
-      for (let i = 0; i < N; i++) {
-        const u = i / (N - 1);
-        const k = Math.min(NB - 1, Math.round((1 - u) * (NB - 1)));
-        const dev = isPaused ? 0 : ringX[k];
-        const wCenter = cum(u, .80, .30);   // 1 в самом центре
-        const wMid = cum(u, .45, .35);      // 1 в середине
-        pixShift.push(dev * (wCenter * 42 + wMid * 16));  // до +42px центр, +16px середина
-      }
-      // 3) собираем диаметры и находим максимальный внешний край
-      const diam = [];
-      let maxOuter = 0;
-      for (let i = 0; i < N; i++) {
-        const r = baseR[i] * mult[i] + pixShift[i];
-        diam.push(r * 2);
-        if (i === 0) maxOuter = r;
-      }
-      // 4) если внешний край превысил лимит -- масштабируем ВСЁ вниз (форма круга сохраняется)
-      const fit = maxOuter > halfLimit ? halfLimit / maxOuter : 1;
-
       const out = [];
-      for (let i = 0; i < N; i++) {
+      const N = Math.max(2, Math.ceil(Math.log(MIN_SIZE / size0) / Math.log(0.88)));
+      const mm = isPaused ? lastMM : mM.x;
+      const hm = isPaused ? lastHM : hM.x;
+      const cg = isPaused ? lastCG : coreGlow;
+      let size = size0, i = 0;
+      while (size > MIN_SIZE) {
         const u = i / (N - 1);
+        const wm = cum(u, .32, .26);
+        const wh = cum(u, .72, .24);
+        const M = 1 + mm * wm + hm * wh;
         out.push({
-          d: diam[i] * fit,
-          base: baseR[i] * 2 * fit,
-          mix: constrain(cg * .85 * ((u - .74) / .26), 0, .85)
+          d: size * M,
+          base: size,
+          mix: constrain(cg * ((u - .74) / .26), 0, 1)   // яркая белая вспышка ядра
         });
+        size *= 0.88; i++;
       }
       return out;
     }
-
     function buildCaptions() {
       const box = document.getElementById('captions');
       capEls = CAPS.map(o => {
@@ -196,21 +183,28 @@
     }
     /* === конец добавленного === */
 
-    function setup_unused() {}
     function setup() {
       let cnv = createCanvas(windowWidth, windowHeight);
-      cnv.style('position', 'fixed'); cnv.style('top', '0'); cnv.style('left', '0'); cnv.style('z-index', '1');
+      cnv.style('position', 'fixed');
+      cnv.style('top', '0');
+      cnv.style('left', '0');
+      cnv.style('z-index', '1');
       rectMode(CENTER); noStroke();
-      colC = cols.map(c => color(c)); whiteC = color('#ffffff');
-      MAX_INIT_SIZE = max(width, height) * 0.45; MIN_SIZE = 8;
+      colC = cols.map(c => color(c));
+      whiteC = color('#ffffff');
+      MAX_INIT_SIZE = max(width, height) * 0.45;
+      MIN_SIZE = 8;
       initSize = MAX_INIT_SIZE; initColIndex = 0;
       buildCaptions(); layoutCaptions();
 
-      amplitude = new p5.Amplitude(); amplitude.smooth(0.8);
+      amplitude = new p5.Amplitude();
+      amplitude.smooth(0.8);
       fft = new p5.FFT(0.8, 1024);
 
       song = loadSound('m1.mp3', () => {
-        songLoaded = true; amplitude.setInput(song); fft.setInput(song);
+        songLoaded = true;
+        amplitude.setInput(song);
+        fft.setInput(song);
         if (pendingStart) tryStartAudio();
       }, (err) => {
         console.error('m1.mp3 error:', err);
@@ -218,14 +212,25 @@
         if (pendingStart) tryStartAudio();
       });
 
-      document.getElementById('playBtn').addEventListener('click', (e) => { e.stopPropagation(); tryStartAudio(); });
+      const playBtn = document.getElementById('playBtn');
+
+      playBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        tryStartAudio();
+      });
+
       document.addEventListener('click', (e) => {
         if (e.target.closest('#playBtn')) return;
         if (!isAudioStarted) return;
         togglePause();
       });
+
       document.addEventListener('keydown', (e) => {
-        if (e.code === 'Space') { e.preventDefault(); if (!isAudioStarted) tryStartAudio(); else togglePause(); }
+        if (e.code === 'Space') {
+          e.preventDefault();
+          if (!isAudioStarted) tryStartAudio();
+          else togglePause();
+        }
         if (e.key === 'Escape') window.location.href = 'index.html';
         if (e.key === 'm' || e.key === 'M') toggleMute();
       });
@@ -243,41 +248,62 @@
       try { getAudioContext().resume(); } catch (e) {}
       userStartAudio().then(() => {
         if (isAudioStarted) return;
-        isAudioStarted = true; fallbackT0 = performance.now();
-        safeLoop(); lastBurstTime = millis();
+        isAudioStarted = true;
+        fallbackT0 = performance.now();
+        safeLoop();
+        lastBurstTime = millis();
         document.getElementById('playBtn').classList.add('hidden');
         const elem = document.documentElement;
         if (elem.requestFullscreen) elem.requestFullscreen().catch(() => {});
       }).catch(() => {
         if (!isAudioStarted) {
-          isAudioStarted = true; fallbackT0 = performance.now();
-          safeLoop(); lastBurstTime = millis();
+          isAudioStarted = true;
+          fallbackT0 = performance.now();
+          safeLoop();
+          lastBurstTime = millis();
           document.getElementById('playBtn').classList.add('hidden');
         }
       });
     }
 
-    function safeLoop() { if (songFailed || !song || !song.isLoaded()) return; try { song.loop(); } catch (e) {} }
+    function safeLoop() {
+      if (songFailed || !song || !song.isLoaded()) return;
+      try { song.loop(); } catch (e) { console.warn('loop failed:', e); }
+    }
+
     function toggleMute() {
       if (!isAudioStarted || songFailed || !song || !song.isLoaded()) return;
-      if (song.isPlaying()) song.pause(); else { song.loop(); lastBurstTime = millis(); }
+      if (song.isPlaying()) song.pause();
+      else { song.loop(); lastBurstTime = millis(); }
     }
+
     function togglePause() {
       if (!isAudioStarted) return;
       isPaused = !isPaused;
-      if (isPaused) { pausedLevel = level; if (song && song.isLoaded()) song.pause(); particles = []; detachedCircles = []; }
-      else { safeLoop(); lastBurstTime = millis(); }
+      if (isPaused) {
+        pausedLevel = level;
+        if (song && song.isLoaded()) song.pause();
+        particles = [];
+        detachedCircles = [];
+      } else {
+        safeLoop();
+        lastBurstTime = millis();
+      }
     }
 
     function analyzeAudio() {
       if (!isAudioStarted || !fft) return;
-      const spectrum = fft.analyze(); spec = spectrum;
+      const spectrum = fft.analyze();
+      spec = spectrum;
       const bins = spectrum.length;
-      let bassSum = 0; const bassEnd = Math.floor(bins * 0.1);
+      let bassSum = 0;
+      const bassEnd = Math.floor(bins * 0.1);
       for (let i = 0; i < bassEnd; i++) bassSum += spectrum[i] / 255;
       bassEnergy = bassSum / bassEnd;
-      if (bassEnergy - prevBassEnergy > 0.06 && bassEnergy > 0.12) beatDecay = 1.0;
-      prevBassEnergy = bassEnergy; beatDecay *= 0.92;
+      const bassDelta = bassEnergy - prevBassEnergy;
+      if (bassDelta > 0.06 && bassEnergy > 0.12) beatDecay = 1.0;
+      prevBassEnergy = bassEnergy;
+      beatDecay *= 0.92;
       const rawLevel = amplitude.getLevel();
       smoothLevel = smoothLevel * 0.7 + rawLevel * 0.3;
       pulseIntensity = pulseIntensity * 0.85 + beatDecay * 0.15;
@@ -288,28 +314,37 @@
       background(0);
       updateCaptions();
       if (!isPaused) T += deltaTime / 1000;
-      if (isPaused) { drawCirclesStatic(pausedLevel); return; }
-
+      if (isPaused) {
+        drawCirclesStatic(pausedLevel);
+        return;
+      }
       if (isAudioStarted && !songFailed) {
-        analyzeAudio(); analyzeInner();
+        analyzeAudio();
+        analyzeInner();
         let now = millis();
-        if (abs(level - lastLevel) > 0.04 && level > 0.08 && now - lastBurstTime > minBurstInterval) {
-          particles = []; createBurst(initSize, cols[initColIndex % cols.length]); lastBurstTime = now;
+        let delta = abs(level - lastLevel);
+        if (delta > 0.04 && level > 0.08 && now - lastBurstTime > minBurstInterval) {
+          particles = [];
+          createBurst(initSize, cols[initColIndex % cols.length]);
+          lastBurstTime = now;
         }
         lastLevel = level;
+
         const currentMaxSize = initSize * map(level, 0, 0.6, 1, 1.8);
         const maxDim = max(width, height);
         if (currentMaxSize >= maxDim * 0.95 && detachedCircles.length === 0 && now - lastDetachTime > 2000) {
-          detachCircle({ size: currentMaxSize, color: cols[initColIndex % cols.length] }); lastDetachTime = now;
+          detachCircle({ size: currentMaxSize, color: cols[initColIndex % cols.length] });
+          lastDetachTime = now;
         }
       } else {
-        level = 0.15 + 0.1 * sin(frameCount / 30); bassEnergy = 0;
+        level = 0.15 + 0.1 * sin(frameCount / 30);
+        bassEnergy = 0;
         const g = .5 - .5 * Math.cos(T * 3);
-        for (let k = 0; k < NB; k++) {
-          const idle = .12 + .10 * Math.sin(T * 2.4 + k * .5);
-          ringV[k] += (idle - ringX[k]) * .12; ringV[k] *= .8; ringX[k] += ringV[k]; ringX[k] = constrain(ringX[k], 0, 1);
-        }
-        coreGlow *= .80; lastCG = coreGlow;
+        mF += ((.25 + .2 * g) - mF) * .08;
+        hF += ((.2 + .18 * g) - hF) * .08;
+        stepSprings(mF * .75, hF * .85);
+        coreGlow *= .78;
+        lastMM = mM.x; lastHM = hM.x; lastCG = coreGlow;
       }
 
       for (let i = particles.length - 1; i >= 0; i--) {
@@ -320,20 +355,41 @@
       drawDetached();
 
       initSize -= MAX_INIT_SIZE * 0.00104 * (10 + abs(sin(frameCount / 150)));
-      if (initSize < MAX_INIT_SIZE * 0.88) { initSize /= 0.88; initColIndex = (initColIndex + cols.length - 1) % cols.length; }
+      if (initSize < MAX_INIT_SIZE * 0.88) {
+        initSize /= 0.88;
+        initColIndex = (initColIndex + cols.length - 1) % cols.length;
+      }
     }
 
     function detachCircle(circle) {
-      let angle = random(TWO_PI), speed = random(1.2, 2.5);
-      detachedCircles.push({ size: circle.size, color: circle.color, x: width / 2, y: height / 2, vx: cos(angle) * speed, vy: sin(angle) * speed, life: DETACH_LIFE, maxLife: DETACH_LIFE });
+      let angle = random(TWO_PI);
+      let speed = random(1.2, 2.5);
+      detachedCircles.push({
+        size: circle.size,
+        color: circle.color,
+        x: width / 2,
+        y: height / 2,
+        vx: cos(angle) * speed,
+        vy: sin(angle) * speed,
+        life: DETACH_LIFE,
+        maxLife: DETACH_LIFE
+      });
     }
+
     function drawDetached() {
       for (let i = detachedCircles.length - 1; i >= 0; i--) {
         let d = detachedCircles[i];
-        d.x += d.vx; d.y += d.vy; d.life--; d.size *= 0.998;
-        let alpha = min(map(d.life, 0, d.maxLife * 0.4, 0, 255), 255);
-        noStroke(); fill(red(d.color), green(d.color), blue(d.color), alpha);
+        d.x += d.vx;
+        d.y += d.vy;
+        d.life--;
+        d.size *= 0.998;
+
+        let alpha = map(d.life, 0, d.maxLife * 0.4, 0, 255);
+        alpha = min(alpha, 255);
+        noStroke();
+        fill(red(d.color), green(d.color), blue(d.color), alpha);
         ellipse(d.x, d.y, d.size, d.size);
+
         if (d.life <= 0) detachedCircles.splice(i, 1);
       }
     }
@@ -347,6 +403,7 @@
         ellipse(width / 2, height / 2, r.d, r.d);
       }
     }
+
     function drawCirclesStatic(currentLevel) {
       const rings = ringRadii(initSize * map(currentLevel, 0, 0.5, 1, 1.5));
       for (let i = 0; i < rings.length; i++) {
@@ -357,17 +414,24 @@
       }
     }
 
-    function createBurst(size, color) { for (let i = 0; i < 60; i++) particles.push(new Particle(width / 2, height / 2, color)); }
+    function createBurst(size, color) {
+      for (let i = 0; i < 60; i++) particles.push(new Particle(width / 2, height / 2, color));
+    }
+
     class Particle {
       constructor(x, y, col) {
-        this.pos = createVector(x, y); this.vel = p5.Vector.random2D().mult(random(4, 12));
-        this.acc = createVector(0, 0); this.lifespan = 60; this.maxLife = 60; this.color = col; this.size = random(2, 5);
+        this.pos = createVector(x, y);
+        this.vel = p5.Vector.random2D().mult(random(4, 12));
+        this.acc = createVector(0, 0);
+        this.lifespan = 60; this.maxLife = this.lifespan;
+        this.color = col; this.size = random(2, 5);
       }
       update() { this.vel.add(this.acc); this.pos.add(this.vel); this.lifespan--; }
       show() {
         let alpha = map(this.lifespan, 0, this.maxLife, 0, 255);
         if (this.lifespan < 15) alpha *= sin(frameCount * 0.2 + this.lifespan) * 0.5 + 0.5;
-        noStroke(); fill(red(this.color), green(this.color), blue(this.color), alpha);
+        noStroke();
+        fill(red(this.color), green(this.color), blue(this.color), alpha);
         ellipse(this.pos.x, this.pos.y, this.size);
       }
       isDead() { return this.lifespan < 0; }
