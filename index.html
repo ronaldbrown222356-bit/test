@@ -86,7 +86,8 @@
 
     /* === дыхание всего туннеля ===
        бас/наружка — как было (level -> масштаб);
-       середина и центр — импульсы-волны расширения на каждый onset + быстрая пружина */
+       середина и центр — импульсы-волны, сила в долях ТОЛЩИНЫ ЛЕНТЫ,
+       чтобы компенсировать сходимость колец к центру (там тоже всё видно) */
     let T = 0, spec = null, fallbackT0 = null;
     let mEnv = 0, hEnv = 0, pM2 = .12, pH2 = .12;
     let fastM = 0, slowM = 0, fastH = 0, slowH = 0;
@@ -113,22 +114,21 @@
       hEnv += (h - hEnv) * (h > hEnv ? .6 : .24);
       fastM += (m - fastM) * .5; slowM += (m - slowM) * .06;
       fastH += (h - fastH) * .6; slowH += (h - slowH) * .06;
-      if (fastM > slowM * 1.15 && fastM > .10 && T - lastM > .10) {
+      if (fastM > slowM * 1.12 && fastM > .08 && T - lastM > .09) {
         lastM = T;
-        pulsesM.push({ b: T, amp: constrain((fastM - slowM) * 2.2, .35, 1) });
+        pulsesM.push({ b: T, amp: constrain((fastM - slowM) * 2.6, .4, 1) });
         if (pulsesM.length > 6) pulsesM.shift();
       }
-      if (fastH > slowH * 1.15 && fastH > .10 && T - lastH > .06) {
+      if (fastH > slowH * 1.12 && fastH > .08 && T - lastH > .05) {
         const iv = T - prevHigh; prevHigh = T;
         hSpd = constrain(map(iv, .10, .45, 7, 4), 4, 7);
         lastH = T;
-        pulsesH.push({ b: T, amp: constrain((fastH - slowH) * 2.2, .35, 1) });
+        pulsesH.push({ b: T, amp: constrain((fastH - slowH) * 2.6, .4, 1) });
         if (pulsesH.length > 6) pulsesH.shift();
       }
       pulsesM = pulsesM.filter(p => T - p.b < 1.2);
       pulsesH = pulsesH.filter(p => T - p.b < 1.2);
     }
-    /* волна расширения: быстрый подъём (~0.1с) и спад; задержка по кольцам = бегущая волна */
     function pulseSum(arr, i, N, kind) {
       let s = 0;
       const midIdx = Math.round(N * .45);
@@ -144,12 +144,13 @@
     function ringDev(i, wM, wH, N) {
       const tM = pulseSum(pulsesM, i, N, 'M');
       const tH = pulseSum(pulsesH, i, N, 'H');
-      const swayM = .03 * Math.sin(i * .30 - T * 2.4);
-      const swayH = .03 * Math.sin(i * .45 - T * hSpd);
-      const tgt = wM * (mEnv * .05 + .16 * tM + swayM) + wH * (hEnv * .06 + .18 * tH + swayH);
+      const swayM = .05 * Math.sin(i * .30 - T * 2.4);
+      const swayH = .05 * Math.sin(i * .45 - T * hSpd);
+      // цель в долях толщины ленты (band): одинаково заметна снаружи и в центре
+      const tgt = wM * (mEnv * .10 + .55 * tM + swayM) + wH * (hEnv * .12 + .70 * tH + swayH);
       let s = mS[i]; if (!s) s = mS[i] = { x: 0, v: 0 };
-      s.v += (tgt - s.x) * .20; s.v *= .78; s.x += s.v;
-      const d = constrain(s.x, -.20, .20);
+      s.v += (tgt - s.x) * .28; s.v *= .74; s.x += s.v;   // жёсткая пружина -> быстро ловит удар
+      const d = constrain(s.x, -.70, .70);
       lastD[i] = d;
       return d;
     }
@@ -161,8 +162,9 @@
         const u = i / (N - 1);                       // 0 = наружка, 1 = центр
         const wM = Math.exp(-Math.pow((u - .45) / .28, 2));
         const wH = Math.exp(-Math.pow((u - .85) / .22, 2));
+        const band = size * 0.12;                    // толщина ленты этого кольца
         const d = isPaused ? (lastD[i] || 0) : ringDev(i, wM, wH, N);
-        out.push({ d: size * (1 + d), base: size });
+        out.push({ d: size + band * d, base: size }); // сдвиг в пикселях = band * dev
         size *= 0.88; i++;
       }
       return out;
