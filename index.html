@@ -84,14 +84,12 @@
     let lastDetachTime = 0;
     let songLoaded = false, songFailed = false, pendingStart = false;
 
-    /* === СЕРЕДИНА: прямая огибающая средних частот (быстрая атака) -> зона средних колец
-       набухает/сжимается в такт, как наружка от баса. Без ряби и шоковых волн.
-       ЦЕНТР-ФИШКА: на удар верха -- короткий панч масштаба ядра + мягкая белая подсветка.
-       наружка (u<0.18): только бас/level, не тронута. */
+    /* === СЕРЕДИНА и ЦЕНТР: прямые огибающие своих полос, сильно усиленные, быстрая атака.
+       Середина (u>0.30) ходит от mid, ядро (u>0.72) от high + белая вспышка на удар.
+       Никакой ряби/шоковых колец. Наружка (u<0.18) = только бас/level, не тронута. */
     let T = 0, spec = null, fallbackT0 = null;
-    let mEnv = 0, hEnv = 0, mF = 0, hF = 0, pM2 = .12, pH2 = .12;
-    let fastM = 0, slowM = 0, fastH = 0, slowH = 0;
-    let lastM = -9, lastH = -9;
+    let mF = 0, hF = 0, pM2 = .12, pH2 = .12;
+    let fastH = 0, slowH = 0, lastH = -9;
     let mM = { x: 0, v: 0 }, hM = { x: 0, v: 0 }, coreGlow = 0;
     let lastMM = 0, lastHM = 0, lastCG = 0;
     let colC = [], whiteC = null;
@@ -109,32 +107,22 @@
     }
     function analyzeInner() {
       const mid = bandAvg(200, 2000), high = bandAvg(2000, 12000);
-      pM2 = Math.max(pM2 * .995, mid, .12); pH2 = Math.max(pH2 * .995, high, .12);
+      pM2 = Math.max(pM2 * .995, mid, .10); pH2 = Math.max(pH2 * .995, high, .10);
       const m = constrain(mid / pM2, 0, 1), h = constrain(high / pH2, 0, 1);
-      mEnv += (m - mEnv) * (m > mEnv ? .45 : .16);
-      hEnv += (h - hEnv) * (h > hEnv ? .5 : .18);
-      mF += (m - mF) * (m > mF ? .65 : .22);     // быстрая огибающая середины (как level у наружки)
-      hF += (h - hF) * (h > hF ? .70 : .28);     // быстрая огибающая верха
-      fastM += (m - fastM) * .5; slowM += (m - slowM) * .06;
+      mF += (m - mF) * (m > mF ? .75 : .18);     // очень быстрая атака середины
+      hF += (h - hF) * (h > hF ? .80 : .22);     // очень быстрая атака верха
       fastH += (h - fastH) * .6; slowH += (h - slowH) * .06;
-
-      if (fastM > slowM * 1.2 && fastM > .12 && T - lastM > .12) {
-        lastM = T; mM.v += .08;                   // лёгкий щелчок середины на долю
+      if (fastH > slowH * 1.2 && fastH > .10 && T - lastH > .09) {
+        lastH = T; hM.v += .18; coreGlow = 1;     // панч ядра + вспышка на удар верха
       }
-      if (fastH > slowH * 1.2 && fastH > .12 && T - lastH > .10) {
-        lastH = T; hM.v += .12; coreGlow = 1;     // панч ядра + вспышка
-      }
-
-      // цели пружин = прямая огибающая (в такт) ; groove убран, чтобы не было лишнего дрожания
-      const mT = constrain(.40 * mF, 0, .45);
-      const hT = constrain(.45 * hF, 0, .55);
-      stepSprings(mT, hT);
-      coreGlow *= .82;                            // плавное затухание вспышки
+      // цели = усиленная огибающая (в такт, крупно)
+      stepSprings(constrain(mF * .75, 0, .70), constrain(hF * .85, 0, .80));
+      coreGlow *= .78;
       lastMM = mM.x; lastHM = hM.x; lastCG = coreGlow;
     }
     function stepSprings(mT, hT) {
-      mM.v += (mT - mM.x) * .24; mM.v *= .76; mM.x += mM.v; mM.x = constrain(mM.x, -.10, .50);
-      hM.v += (hT - hM.x) * .30; hM.v *= .72; hM.x += hM.v; hM.x = constrain(hM.x, -.12, .60);
+      mM.v += (mT - mM.x) * .30; mM.v *= .72; mM.x += mM.v; mM.x = constrain(mM.x, -.12, .75);
+      hM.v += (hT - hM.x) * .34; hM.v *= .70; hM.x += hM.v; hM.x = constrain(hM.x, -.15, .85);
     }
     function cum(u, c, w) { const x = constrain((u - (c - w / 2)) / w, 0, 1); return x * x * (3 - 2 * x); }
     function ringRadii(size0) {
@@ -146,13 +134,13 @@
       let size = size0, i = 0;
       while (size > MIN_SIZE) {
         const u = i / (N - 1);
-        const wm = cum(u, .32, .26);   // средняя зона
-        const wh = cum(u, .72, .24);   // ядро
+        const wm = cum(u, .32, .26);
+        const wh = cum(u, .72, .24);
         const M = 1 + mm * wm + hm * wh;
         out.push({
           d: size * M,
           base: size,
-          mix: constrain(cg * .8 * ((u - .74) / .26), 0, .8)   // мягкая белая подсветка ядра
+          mix: constrain(cg * ((u - .74) / .26), 0, 1)   // яркая белая вспышка ядра
         });
         size *= 0.88; i++;
       }
@@ -351,11 +339,11 @@
       } else {
         level = 0.15 + 0.1 * sin(frameCount / 30);
         bassEnergy = 0;
-        mEnv += (.25 + .10 * sin(T * 1.5) - mEnv) * .05;
-        hEnv += (.18 + .08 * sin(T * 2.2) - hEnv) * .05;
-        mF = mEnv; hF = hEnv;
-        stepSprings(.12 + .18 * (.5 - .5 * Math.cos(T * 3)), .10 + .16 * (.5 - .5 * Math.cos(T * 3.7)));
-        coreGlow *= .82;
+        const g = .5 - .5 * Math.cos(T * 3);
+        mF += ((.25 + .2 * g) - mF) * .08;
+        hF += ((.2 + .18 * g) - hF) * .08;
+        stepSprings(mF * .75, hF * .85);
+        coreGlow *= .78;
         lastMM = mM.x; lastHM = hM.x; lastCG = coreGlow;
       }
 
