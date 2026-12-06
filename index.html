@@ -84,17 +84,16 @@
     let lastDetachTime = 0;
     let songLoaded = false, songFailed = false, pendingStart = false;
 
-    /* === СЕРЕДИНА = как наружка: прямая огибающая средних + щелчок пружины на каждую долю ===
-       === ЦЕНТР = фишка: панч + белая вспышка ядра + шоковая волна наружу на каждый верх ===
-       наружка (u<0.18): только бас/level, не тронута */
+    /* === СЕРЕДИНА: прямая огибающая средних частот (быстрая атака) -> зона средних колец
+       набухает/сжимается в такт, как наружка от баса. Без ряби и шоковых волн.
+       ЦЕНТР-ФИШКА: на удар верха -- короткий панч масштаба ядра + мягкая белая подсветка.
+       наружка (u<0.18): только бас/level, не тронута. */
     let T = 0, spec = null, fallbackT0 = null;
     let mEnv = 0, hEnv = 0, mF = 0, hF = 0, pM2 = .12, pH2 = .12;
     let fastM = 0, slowM = 0, fastH = 0, slowH = 0;
-    let lastM = -9, lastH = -9, prevHigh = -9;
-    let pulsesM = [], pulsesH = [], shocks = [];
-    let beatTimes = [], tempo = 2.0, phase = 0;
-    let mM = { x: 0, v: 0 }, hM = { x: 0, v: 0 }, coreFlash = 0;
-    let lastMM = 0, lastHM = 0, lastCF = 0;
+    let lastM = -9, lastH = -9;
+    let mM = { x: 0, v: 0 }, hM = { x: 0, v: 0 }, coreGlow = 0;
+    let lastMM = 0, lastHM = 0, lastCG = 0;
     let colC = [], whiteC = null;
     const CAPS = [{ a: 1, b: 4, warn: 1 }];
     let capEls = [];
@@ -108,117 +107,56 @@
       for (let i = i0; i < i1 && i < spec.length; i++) { s += spec[i] / 255; n++; }
       return n ? s / n : 0;
     }
-    function pulseGlobal(arr) {
-      let s = 0;
-      for (const p of arr) {
-        const t = T - p.b;
-        if (t <= 0 || t > 1.4) continue;
-        const rate = 6;
-        s += p.amp * (t * rate) * Math.exp(-t * rate + 1);
-      }
-      return Math.min(s, 1.2);
-    }
     function analyzeInner() {
       const mid = bandAvg(200, 2000), high = bandAvg(2000, 12000);
       pM2 = Math.max(pM2 * .995, mid, .12); pH2 = Math.max(pH2 * .995, high, .12);
       const m = constrain(mid / pM2, 0, 1), h = constrain(high / pH2, 0, 1);
       mEnv += (m - mEnv) * (m > mEnv ? .45 : .16);
       hEnv += (h - hEnv) * (h > hEnv ? .5 : .18);
-      mF += (m - mF) * (m > mF ? .60 : .25);     // быстрая огибающая середины (как level у наружки)
-      hF += (h - hF) * (h > hF ? .70 : .30);     // быстрая огибающая верха
+      mF += (m - mF) * (m > mF ? .65 : .22);     // быстрая огибающая середины (как level у наружки)
+      hF += (h - hF) * (h > hF ? .70 : .28);     // быстрая огибающая верха
       fastM += (m - fastM) * .5; slowM += (m - slowM) * .06;
       fastH += (h - fastH) * .6; slowH += (h - slowH) * .06;
 
-      if (fastM > slowM * 1.18 && fastM > .12 && T - lastM > .14) {
-        lastM = T;
-        pulsesM.push({ b: T, amp: constrain((fastM - slowM) * 2.4, .4, 1) });
-        if (pulsesM.length > 5) pulsesM.shift();
-        mM.v += .10;                              // ЩЕЛЧОК середины на долю
-        beatTimes.push(T); while (beatTimes.length > 8) beatTimes.shift();
-        if (beatTimes.length >= 4) {
-          let sum = 0; for (let k = 1; k < beatTimes.length; k++) sum += beatTimes[k] - beatTimes[k - 1];
-          tempo += (constrain(1 / (sum / (beatTimes.length - 1)), 1.2, 4.0) - tempo) * .25;
-        }
+      if (fastM > slowM * 1.2 && fastM > .12 && T - lastM > .12) {
+        lastM = T; mM.v += .08;                   // лёгкий щелчок середины на долю
       }
-      if (fastH > slowH * 1.18 && fastH > .12 && T - lastH > .10) {
-        prevHigh = T; lastH = T;
-        pulsesH.push({ b: T, amp: constrain((fastH - slowH) * 2.2, .35, .9) });
-        if (pulsesH.length > 5) pulsesH.shift();
-        hM.v += .14;                              // панч ядра
-        coreFlash = 1;                            // белая вспышка
-        shocks.push({ b: T });                    // шоковая волна
-        if (shocks.length > 4) shocks.shift();
+      if (fastH > slowH * 1.2 && fastH > .12 && T - lastH > .10) {
+        lastH = T; hM.v += .12; coreGlow = 1;     // панч ядра + вспышка
       }
-      pulsesM = pulsesM.filter(p => T - p.b < 1.4);
-      pulsesH = pulsesH.filter(p => T - p.b < 1.4);
 
-      phase += deltaTime / 1000 * tempo; phase -= Math.floor(phase);
-      const groove = 0.5 - 0.5 * Math.cos(phase * Math.PI * 2);
-
-      const mT = constrain(.32 * mF + .08 * groove + .10 * pulseGlobal(pulsesM), 0, .40);
-      const hT = constrain(.42 * hF + .10 * groove + .12 * pulseGlobal(pulsesH), 0, .50);
+      // цели пружин = прямая огибающая (в такт) ; groove убран, чтобы не было лишнего дрожания
+      const mT = constrain(.40 * mF, 0, .45);
+      const hT = constrain(.45 * hF, 0, .55);
       stepSprings(mT, hT);
-      coreFlash *= .80;
-      lastMM = mM.x; lastHM = hM.x; lastCF = coreFlash;
+      coreGlow *= .82;                            // плавное затухание вспышки
+      lastMM = mM.x; lastHM = hM.x; lastCG = coreGlow;
     }
     function stepSprings(mT, hT) {
-      mM.v += (mT - mM.x) * .22; mM.v *= .78; mM.x += mM.v; mM.x = constrain(mM.x, -.12, .45);
-      hM.v += (hT - hM.x) * .28; hM.v *= .74; hM.x += hM.v; hM.x = constrain(hM.x, -.15, .55);
+      mM.v += (mT - mM.x) * .24; mM.v *= .76; mM.x += mM.v; mM.x = constrain(mM.x, -.10, .50);
+      hM.v += (hT - hM.x) * .30; hM.v *= .72; hM.x += hM.v; hM.x = constrain(hM.x, -.12, .60);
     }
     function cum(u, c, w) { const x = constrain((u - (c - w / 2)) / w, 0, 1); return x * x * (3 - 2 * x); }
-    function pulseSum(arr, i, N, kind) {
-      let s = 0;
-      const midIdx = Math.round(N * .45);
-      for (const p of arr) {
-        const delay = (kind === 'M') ? Math.abs(i - midIdx) * .024 : (N - 1 - i) * .016;
-        const t = (T - p.b) - delay;
-        if (t <= 0 || t > 1.4) continue;
-        const rate = (kind === 'M') ? 6 : 8;
-        s += p.amp * (t * rate) * Math.exp(-t * rate + 1);
-      }
-      return s;
-    }
     function ringRadii(size0) {
       const out = [];
       const N = Math.max(2, Math.ceil(Math.log(MIN_SIZE / size0) / Math.log(0.88)));
       const mm = isPaused ? lastMM : mM.x;
       const hm = isPaused ? lastHM : hM.x;
-      const cf = isPaused ? lastCF : coreFlash;
-      const wobX = Math.sin(T * 2.1), wobY = Math.cos(T * 1.7);
+      const cg = isPaused ? lastCG : coreGlow;
       let size = size0, i = 0;
       while (size > MIN_SIZE) {
         const u = i / (N - 1);
-        const wm = cum(u, .30, .25);
-        const wh = cum(u, .70, .25);
-        const band = size * .12;
-        const tM = pulseSum(pulsesM, i, N, 'M'), tH = pulseSum(pulsesH, i, N, 'H');
-        const add = band * (.40 * tM * wm + .45 * tH * wh);
+        const wm = cum(u, .32, .26);   // средняя зона
+        const wh = cum(u, .72, .24);   // ядро
         const M = 1 + mm * wm + hm * wh;
-        const wob = wh * hm * 10;
         out.push({
-          d: size * M + add,
+          d: size * M,
           base: size,
-          ox: wob * wobX,
-          oy: wob * wobY,
-          mix: constrain(cf * .85 * ((u - .70) / .30), 0, .85)   // яркая вспышка ядра
+          mix: constrain(cg * .8 * ((u - .74) / .26), 0, .8)   // мягкая белая подсветка ядра
         });
         size *= 0.88; i++;
       }
       return out;
-    }
-    function drawShocks(size0) {
-      for (let i = shocks.length - 1; i >= 0; i--) {
-        const s = shocks[i];
-        const age = T - s.b, life = .55;
-        if (age > life) { shocks.splice(i, 1); continue; }
-        const k = age / life, e = 1 - Math.pow(1 - k, 3);
-        const r = size0 * (.05 + .42 * e);
-        noFill();
-        stroke(255, 255, 255, (1 - k) * 220);
-        strokeWeight(Math.max(2, size0 * .012 * (1 - k)));
-        ellipse(width / 2, height / 2, r * 2, r * 2);
-        noStroke();
-      }
     }
     function buildCaptions() {
       const box = document.getElementById('captions');
@@ -416,12 +354,9 @@
         mEnv += (.25 + .10 * sin(T * 1.5) - mEnv) * .05;
         hEnv += (.18 + .08 * sin(T * 2.2) - hEnv) * .05;
         mF = mEnv; hF = hEnv;
-        pulsesM = []; pulsesH = [];
-        phase += deltaTime / 1000 * 2.0; phase -= Math.floor(phase);
-        const groove = 0.5 - 0.5 * Math.cos(phase * Math.PI * 2);
-        stepSprings(.10 + .22 * groove, .08 + .20 * groove);
-        coreFlash *= .80;
-        lastMM = mM.x; lastHM = hM.x; lastCF = coreFlash;
+        stepSprings(.12 + .18 * (.5 - .5 * Math.cos(T * 3)), .10 + .16 * (.5 - .5 * Math.cos(T * 3.7)));
+        coreGlow *= .82;
+        lastMM = mM.x; lastHM = hM.x; lastCG = coreGlow;
       }
 
       for (let i = particles.length - 1; i >= 0; i--) {
@@ -472,27 +407,23 @@
     }
 
     function drawCirclesBeat(currentLevel) {
-      const size0 = initSize * map(currentLevel, 0, 0.6, 1, 1.8);
-      const rings = ringRadii(size0);
+      const rings = ringRadii(initSize * map(currentLevel, 0, 0.6, 1, 1.8));
       for (let i = 0; i < rings.length; i++) {
         const r = rings[i];
         const base = colC[(initColIndex + i) % colC.length];
         fill(r.mix > 0 ? lerpColor(base, whiteC, r.mix) : base);
-        ellipse(width / 2 + r.ox, height / 2 + r.oy, r.d, r.d);
+        ellipse(width / 2, height / 2, r.d, r.d);
       }
-      drawShocks(size0);
     }
 
     function drawCirclesStatic(currentLevel) {
-      const size0 = initSize * map(currentLevel, 0, 0.5, 1, 1.5);
-      const rings = ringRadii(size0);
+      const rings = ringRadii(initSize * map(currentLevel, 0, 0.5, 1, 1.5));
       for (let i = 0; i < rings.length; i++) {
         const r = rings[i];
         const base = colC[(initColIndex + i) % colC.length];
         fill(r.mix > 0 ? lerpColor(base, whiteC, r.mix) : base);
-        ellipse(width / 2 + r.ox, height / 2 + r.oy, r.d, r.d);
+        ellipse(width / 2, height / 2, r.d, r.d);
       }
-      drawShocks(size0);
     }
 
     function createBurst(size, color) {
