@@ -84,14 +84,15 @@
     let lastDetachTime = 0;
     let songLoaded = false, songFailed = false, pendingStart = false;
 
-    /* === дыхание всего туннеля: бас снаружи (как было), середина в средних кольцах, верх в центре ===
-       отклонение = доля РАДИУСА кольца (до ±13%), поэтому движение видно и в центре */
+    /* === дыхание всего туннеля ===
+       бас/наружка — как было (level -> масштаб);
+       середина и центр — импульсы-волны расширения на каждый onset + быстрая пружина */
     let T = 0, spec = null, fallbackT0 = null;
     let mEnv = 0, hEnv = 0, pM2 = .12, pH2 = .12;
     let fastM = 0, slowM = 0, fastH = 0, slowH = 0;
-    let mImp = 0, hImp = 0, mWaveT = -9, hWaveT = -9, hSpd = 5;
-    let lastM = -9, lastH = -9, prevHigh = -9;
-    let mS = [], hS = [], lastD = [];
+    let lastM = -9, lastH = -9, prevHigh = -9, hSpd = 5;
+    let pulsesM = [], pulsesH = [];
+    let mS = [], lastD = [];
     const CAPS = [{ a: 1, b: 4, warn: 1 }];
     let capEls = [];
 
@@ -108,32 +109,47 @@
       const mid = bandAvg(200, 2000), high = bandAvg(2000, 12000);
       pM2 = Math.max(pM2 * .995, mid, .12); pH2 = Math.max(pH2 * .995, high, .12);
       const m = constrain(mid / pM2, 0, 1), h = constrain(high / pH2, 0, 1);
-      mEnv += (m - mEnv) * (m > mEnv ? .5 : .12);
-      hEnv += (h - hEnv) * (h > hEnv ? .6 : .16);
+      mEnv += (m - mEnv) * (m > mEnv ? .5 : .20);
+      hEnv += (h - hEnv) * (h > hEnv ? .6 : .24);
       fastM += (m - fastM) * .5; slowM += (m - slowM) * .06;
       fastH += (h - fastH) * .6; slowH += (h - slowH) * .06;
-      if (fastM > slowM * 1.22 && fastM > .12 && T - lastM > .12) {
-        lastM = T; mWaveT = T; mImp = constrain((fastM - slowM) * 1.4, .25, 1);
+      if (fastM > slowM * 1.15 && fastM > .10 && T - lastM > .10) {
+        lastM = T;
+        pulsesM.push({ b: T, amp: constrain((fastM - slowM) * 2.2, .35, 1) });
+        if (pulsesM.length > 6) pulsesM.shift();
       }
-      if (fastH > slowH * 1.22 && fastH > .12 && T - lastH > .08) {
+      if (fastH > slowH * 1.15 && fastH > .10 && T - lastH > .06) {
         const iv = T - prevHigh; prevHigh = T;
         hSpd = constrain(map(iv, .10, .45, 7, 4), 4, 7);
-        lastH = T; hWaveT = T; hImp = constrain((fastH - slowH) * 1.4, .25, 1);
+        lastH = T;
+        pulsesH.push({ b: T, amp: constrain((fastH - slowH) * 2.2, .35, 1) });
+        if (pulsesH.length > 6) pulsesH.shift();
       }
-      mImp *= .90; hImp *= .88;
+      pulsesM = pulsesM.filter(p => T - p.b < 1.2);
+      pulsesH = pulsesH.filter(p => T - p.b < 1.2);
     }
-    function ringDev(i, wM, wH) {
+    /* волна расширения: быстрый подъём (~0.1с) и спад; задержка по кольцам = бегущая волна */
+    function pulseSum(arr, i, N, kind) {
+      let s = 0;
+      const midIdx = Math.round(N * .45);
+      for (const p of arr) {
+        const delay = (kind === 'M') ? Math.abs(i - midIdx) * .022 : (N - 1 - i) * .014;
+        const t = (T - p.b) - delay;
+        if (t <= 0 || t > 1.2) continue;
+        const rate = (kind === 'M') ? 7 : 10;
+        s += p.amp * (t * rate) * Math.exp(-t * rate + 1);
+      }
+      return s;
+    }
+    function ringDev(i, wM, wH, N) {
+      const tM = pulseSum(pulsesM, i, N, 'M');
+      const tH = pulseSum(pulsesH, i, N, 'H');
+      const swayM = .03 * Math.sin(i * .30 - T * 2.4);
+      const swayH = .03 * Math.sin(i * .45 - T * hSpd);
+      const tgt = wM * (mEnv * .05 + .16 * tM + swayM) + wH * (hEnv * .06 + .18 * tH + swayH);
       let s = mS[i]; if (!s) s = mS[i] = { x: 0, v: 0 };
-      const phM = i * .30 - (T - mWaveT) * 3.2;
-      const tgtM = wM * ((mEnv * .10 + mImp * .10) * Math.sin(phM) + mEnv * .08);
-      s.v += (tgtM - s.x) * .10; s.v *= .82; s.x += s.v;
-
-      let t = hS[i]; if (!t) t = hS[i] = { x: 0, v: 0 };
-      const phH = i * .45 - (T - hWaveT) * hSpd;
-      const tgtH = wH * ((hEnv * .09 + hImp * .09) * Math.sin(phH) + hEnv * .10);
-      t.v += (tgtH - t.x) * .16; t.v *= .78; t.x += t.v;
-
-      const d = constrain(s.x + t.x, -.13, .13);
+      s.v += (tgt - s.x) * .20; s.v *= .78; s.x += s.v;
+      const d = constrain(s.x, -.20, .20);
       lastD[i] = d;
       return d;
     }
@@ -145,7 +161,7 @@
         const u = i / (N - 1);                       // 0 = наружка, 1 = центр
         const wM = Math.exp(-Math.pow((u - .45) / .28, 2));
         const wH = Math.exp(-Math.pow((u - .85) / .22, 2));
-        const d = isPaused ? (lastD[i] || 0) : ringDev(i, wM, wH);
+        const d = isPaused ? (lastD[i] || 0) : ringDev(i, wM, wH, N);
         out.push({ d: size * (1 + d), base: size });
         size *= 0.88; i++;
       }
@@ -347,7 +363,7 @@
         bassEnergy = 0;
         mEnv += (.25 + .10 * sin(T * 1.5) - mEnv) * .05;
         hEnv += (.18 + .08 * sin(T * 2.2) - hEnv) * .05;
-        mImp *= .90; hImp *= .88;
+        pulsesM = []; pulsesH = [];
       }
 
       for (let i = particles.length - 1; i >= 0; i--) {
