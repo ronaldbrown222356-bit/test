@@ -84,13 +84,14 @@
     let lastDetachTime = 0;
     let songLoaded = false, songFailed = false, pendingStart = false;
 
-    /* === дыхание всего туннеля: бас снаружи (как было), середина в средних кольцах, верх в центре === */
+    /* === дыхание всего туннеля: бас снаружи (как было), середина в средних кольцах, верх в центре ===
+       отклонение = доля РАДИУСА кольца (до ±13%), поэтому движение видно и в центре */
     let T = 0, spec = null, fallbackT0 = null;
     let mEnv = 0, hEnv = 0, pM2 = .12, pH2 = .12;
     let fastM = 0, slowM = 0, fastH = 0, slowH = 0;
-    let mImp = 0, hImp = 0, mWaveT = -9, hWaveT = -9, hSpd = 4.5;
+    let mImp = 0, hImp = 0, mWaveT = -9, hWaveT = -9, hSpd = 5;
     let lastM = -9, lastH = -9, prevHigh = -9;
-    let mS = [], hS = [], lastD = [];   // пружины по кольцам + кэш отклонений для паузы
+    let mS = [], hS = [], lastD = [];
     const CAPS = [{ a: 1, b: 4, warn: 1 }];
     let capEls = [];
 
@@ -116,24 +117,23 @@
       }
       if (fastH > slowH * 1.22 && fastH > .12 && T - lastH > .08) {
         const iv = T - prevHigh; prevHigh = T;
-        hSpd = constrain(map(iv, .10, .45, 6, 3.4), 3.4, 6);
+        hSpd = constrain(map(iv, .10, .45, 7, 4), 4, 7);
         lastH = T; hWaveT = T; hImp = constrain((fastH - slowH) * 1.4, .25, 1);
       }
       mImp *= .90; hImp *= .88;
     }
-    /* пружина кольца: цель = волна * огибающая + импульс onset; overshoot даёт "пружинит" */
-    function ringOffset(i, band, wM, wH) {
+    function ringDev(i, wM, wH) {
       let s = mS[i]; if (!s) s = mS[i] = { x: 0, v: 0 };
-      const phM = i * .5 - (T - mWaveT) * 2.6;
-      const tgtM = wM * band * ((mEnv * .30 + mImp * .55) * Math.sin(phM) + mEnv * .22);
-      s.v += (tgtM - s.x) * .12; s.v *= .80; s.x += s.v;
+      const phM = i * .30 - (T - mWaveT) * 3.2;
+      const tgtM = wM * ((mEnv * .10 + mImp * .10) * Math.sin(phM) + mEnv * .08);
+      s.v += (tgtM - s.x) * .10; s.v *= .82; s.x += s.v;
 
       let t = hS[i]; if (!t) t = hS[i] = { x: 0, v: 0 };
-      const phH = i * .85 - (T - hWaveT) * hSpd;
-      const tgtH = wH * band * ((hEnv * .28 + hImp * .50) * Math.sin(phH) + hEnv * .26);
-      t.v += (tgtH - t.x) * .22; t.v *= .70; t.x += t.v;
+      const phH = i * .45 - (T - hWaveT) * hSpd;
+      const tgtH = wH * ((hEnv * .09 + hImp * .09) * Math.sin(phH) + hEnv * .10);
+      t.v += (tgtH - t.x) * .16; t.v *= .78; t.x += t.v;
 
-      const d = constrain(s.x + t.x, -band * .5, band * .5);
+      const d = constrain(s.x + t.x, -.13, .13);
       lastD[i] = d;
       return d;
     }
@@ -142,12 +142,11 @@
       const N = Math.max(2, Math.ceil(Math.log(MIN_SIZE / size0) / Math.log(0.88)));
       let size = size0, i = 0;
       while (size > MIN_SIZE) {
-        const band = size * 0.12;
         const u = i / (N - 1);                       // 0 = наружка, 1 = центр
         const wM = Math.exp(-Math.pow((u - .45) / .28, 2));
         const wH = Math.exp(-Math.pow((u - .85) / .22, 2));
-        const d = isPaused ? (lastD[i] || 0) : ringOffset(i, band, wM, wH);
-        out.push({ d: size + d, base: size });
+        const d = isPaused ? (lastD[i] || 0) : ringDev(i, wM, wH);
+        out.push({ d: size * (1 + d), base: size });
         size *= 0.88; i++;
       }
       return out;
