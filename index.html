@@ -84,16 +84,19 @@
     let lastDetachTime = 0;
     let songLoaded = false, songFailed = false, pendingStart = false;
 
-    /* === дыхание всего туннеля ===
-       бас/наружка — как было (level -> масштаб);
-       середина и центр — импульсы-волны, сила в долях ТОЛЩИНЫ ЛЕНТЫ,
-       чтобы компенсировать сходимость колец к центру (там тоже всё видно) */
+    /* === дыхание туннеля ЗОНАМИ ===
+       наружка (u<0.18): только бас/level, как было;
+       средняя зона (u>0.30): общий масштаб до +35% на пружине от СЕРЕДИНЫ;
+       ядро (u>0.70): масштаб до +45% от ВЕРХА + орбита + белая вспышка на хэты;
+       сверху — бегущая волна-деталь по кольцам */
     let T = 0, spec = null, fallbackT0 = null;
     let mEnv = 0, hEnv = 0, pM2 = .12, pH2 = .12;
     let fastM = 0, slowM = 0, fastH = 0, slowH = 0;
     let lastM = -9, lastH = -9, prevHigh = -9, hSpd = 5;
     let pulsesM = [], pulsesH = [];
-    let mS = [], lastD = [];
+    let mM = { x: 0, v: 0 }, hM = { x: 0, v: 0 }, coreFlash = 0;
+    let lastMM = 0, lastHM = 0, lastCF = 0;
+    let colC = [], whiteC = null;
     const CAPS = [{ a: 1, b: 4, warn: 1 }];
     let capEls = [];
 
@@ -105,6 +108,16 @@
       let s = 0, n = 0;
       for (let i = i0; i < i1 && i < spec.length; i++) { s += spec[i] / 255; n++; }
       return n ? s / n : 0;
+    }
+    function pulseGlobal(arr) {
+      let s = 0;
+      for (const p of arr) {
+        const t = T - p.b;
+        if (t <= 0 || t > 1.2) continue;
+        const rate = 8;
+        s += p.amp * (t * rate) * Math.exp(-t * rate + 1);
+      }
+      return Math.min(s, 1.2);
     }
     function analyzeInner() {
       const mid = bandAvg(200, 2000), high = bandAvg(2000, 12000);
@@ -122,13 +135,22 @@
       if (fastH > slowH * 1.12 && fastH > .08 && T - lastH > .05) {
         const iv = T - prevHigh; prevHigh = T;
         hSpd = constrain(map(iv, .10, .45, 7, 4), 4, 7);
-        lastH = T;
+        lastH = T; coreFlash = 1;
         pulsesH.push({ b: T, amp: constrain((fastH - slowH) * 2.6, .4, 1) });
         if (pulsesH.length > 6) pulsesH.shift();
       }
       pulsesM = pulsesM.filter(p => T - p.b < 1.2);
       pulsesH = pulsesH.filter(p => T - p.b < 1.2);
+      stepSprings(constrain(mEnv * .10 + .30 * pulseGlobal(pulsesM), 0, .35),
+                  constrain(hEnv * .12 + .40 * pulseGlobal(pulsesH), 0, .45));
     }
+    function stepSprings(mT, hT) {
+      mM.v += (mT - mM.x) * .22; mM.v *= .76; mM.x += mM.v; mM.x = constrain(mM.x, -.12, .35);
+      hM.v += (hT - hM.x) * .30; hM.v *= .72; hM.x += hM.v; hM.x = constrain(hM.x, -.15, .45);
+      coreFlash *= .85;
+      lastMM = mM.x; lastHM = hM.x; lastCF = coreFlash;
+    }
+    function cum(u, c, w) { const x = constrain((u - (c - w / 2)) / w, 0, 1); return x * x * (3 - 2 * x); }
     function pulseSum(arr, i, N, kind) {
       let s = 0;
       const midIdx = Math.round(N * .45);
@@ -141,30 +163,30 @@
       }
       return s;
     }
-    function ringDev(i, wM, wH, N) {
-      const tM = pulseSum(pulsesM, i, N, 'M');
-      const tH = pulseSum(pulsesH, i, N, 'H');
-      const swayM = .05 * Math.sin(i * .30 - T * 2.4);
-      const swayH = .05 * Math.sin(i * .45 - T * hSpd);
-      // цель в долях толщины ленты (band): одинаково заметна снаружи и в центре
-      const tgt = wM * (mEnv * .10 + .55 * tM + swayM) + wH * (hEnv * .12 + .70 * tH + swayH);
-      let s = mS[i]; if (!s) s = mS[i] = { x: 0, v: 0 };
-      s.v += (tgt - s.x) * .28; s.v *= .74; s.x += s.v;   // жёсткая пружина -> быстро ловит удар
-      const d = constrain(s.x, -.70, .70);
-      lastD[i] = d;
-      return d;
-    }
     function ringRadii(size0) {
       const out = [];
       const N = Math.max(2, Math.ceil(Math.log(MIN_SIZE / size0) / Math.log(0.88)));
+      const mm = isPaused ? lastMM : mM.x;
+      const hm = isPaused ? lastHM : hM.x;
+      const cf = isPaused ? lastCF : coreFlash;
+      const wobX = Math.sin(T * 6.3), wobY = Math.cos(T * 5.1);
       let size = size0, i = 0;
       while (size > MIN_SIZE) {
-        const u = i / (N - 1);                       // 0 = наружка, 1 = центр
-        const wM = Math.exp(-Math.pow((u - .45) / .28, 2));
-        const wH = Math.exp(-Math.pow((u - .85) / .22, 2));
-        const band = size * 0.12;                    // толщина ленты этого кольца
-        const d = isPaused ? (lastD[i] || 0) : ringDev(i, wM, wH, N);
-        out.push({ d: size + band * d, base: size }); // сдвиг в пикселях = band * dev
+        const u = i / (N - 1);
+        const wm = cum(u, .30, .25);
+        const wh = cum(u, .70, .25);
+        const band = size * .12;
+        const tM = pulseSum(pulsesM, i, N, 'M'), tH = pulseSum(pulsesH, i, N, 'H');
+        const add = band * (.45 * tM * wm + .55 * tH * wh);
+        const M = 1 + mm * wm + hm * wh;
+        const wob = wh * hm * 16;
+        out.push({
+          d: size * M + add,
+          base: size,
+          ox: wob * wobX,
+          oy: wob * wobY,
+          mix: constrain(cf * .55 * ((u - .72) / .28), 0, .55)
+        });
         size *= 0.88; i++;
       }
       return out;
@@ -213,6 +235,8 @@
       cnv.style('left', '0');
       cnv.style('z-index', '1');
       rectMode(CENTER); noStroke();
+      colC = cols.map(c => color(c));
+      whiteC = color('#ffffff');
       MAX_INIT_SIZE = max(width, height) * 0.45;
       MAX_ANGLE_STEP = PI / 20; MIN_SIZE = 8;
       initSize = MAX_INIT_SIZE; initAngle = 0; initColIndex = 0;
@@ -366,6 +390,7 @@
         mEnv += (.25 + .10 * sin(T * 1.5) - mEnv) * .05;
         hEnv += (.18 + .08 * sin(T * 2.2) - hEnv) * .05;
         pulsesM = []; pulsesH = [];
+        stepSprings(.06 + .04 * sin(T * 1.5), .05 + .04 * sin(T * 2.2));
       }
 
       for (let i = particles.length - 1; i >= 0; i--) {
@@ -376,9 +401,7 @@
       drawDetached();
 
       let count = sin(frameCount / 150);
-      let angleStep = PI / 20 * count;
       initSize -= MAX_INIT_SIZE * 0.00104 * (10 + abs(count));
-      initAngle += angleStep * 0.11;
       if (initSize < MAX_INIT_SIZE * 0.88) {
         initSize /= 0.88;
         initColIndex = (initColIndex + cols.length - 1) % cols.length;
@@ -419,25 +442,22 @@
     }
 
     function drawCirclesBeat(currentLevel) {
-      let count = sin(frameCount / 150);
-      let angleStep = PI / 20 * count;
-      let angle = initAngle;
       const rings = ringRadii(initSize * map(currentLevel, 0, 0.6, 1, 1.8));
       for (let i = 0; i < rings.length; i++) {
-        push(); translate(width / 2, height / 2); rotate(angle);
-        fill(cols[(initColIndex + i) % cols.length]); ellipse(0, 0, rings[i].d, rings[i].d); pop();
-        angle += angleStep * map(rings[i].base, MIN_SIZE, MAX_INIT_SIZE * 1.5, 1, 0, false);
+        const r = rings[i];
+        const base = colC[(initColIndex + i) % colC.length];
+        fill(r.mix > 0 ? lerpColor(base, whiteC, r.mix) : base);
+        ellipse(width / 2 + r.ox, height / 2 + r.oy, r.d, r.d);
       }
     }
 
     function drawCirclesStatic(currentLevel) {
-      let angleStep = PI / 20;
-      let angle = initAngle;
       const rings = ringRadii(initSize * map(currentLevel, 0, 0.5, 1, 1.5));
       for (let i = 0; i < rings.length; i++) {
-        push(); translate(width / 2, height / 2); rotate(angle);
-        fill(cols[(initColIndex + i) % cols.length]); ellipse(0, 0, rings[i].d, rings[i].d); pop();
-        angle += angleStep * map(rings[i].base, MIN_SIZE, MAX_INIT_SIZE * 1.5, 1, 0, false);
+        const r = rings[i];
+        const base = colC[(initColIndex + i) % colC.length];
+        fill(r.mix > 0 ? lerpColor(base, whiteC, r.mix) : base);
+        ellipse(width / 2 + r.ox, height / 2 + r.oy, r.d, r.d);
       }
     }
 
