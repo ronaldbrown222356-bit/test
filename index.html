@@ -84,18 +84,19 @@
     let lastDetachTime = 0;
     let songLoaded = false, songFailed = false, pendingStart = false;
 
-    /* === ТРИ ЗОНЫ ПО РАДИУСУ (как на твоей разметке) ===
-       ЗОНА 1 (наружка, радиус ~60-100%): бас/level -- НЕ ТРОНУТА, работает идеально;
-       ЗОНА 2 (радиус ~35-60%, сразу за басами): СЕРЕДИНА 200-2000 Гц;
-       ЗОНА 3 (от центра до ~30%): ВЕРХ 2000-12000 Гц + белая вспышка ядра.
-       Каждая зона дышит по рецепту наружки: плавная огибающая + импульс с затуханием .92
-       на каждый удар своей полосы -> все зоны качаются В ТАКТ, каждая в своём диапазоне. */
+    /* === ТРИ ЗОНЫ, КАЖДАЯ = ДИСКРЕТНЫЕ УДАРЫ СВОЕЙ ПОЛОСЫ (как наружка от баса) ===
+       ЗОНА 1 наружка: бас/level -- не тронута;
+       ЗОНА 2 середина (200-2000 Гц): удар -> мгновенный панч пропорц. силе удара -> спад .90
+                                      + короткая подсветка зоны к белому на каждый удар;
+       ЗОНА 3 центр (2000-12000 Гц): то же самое со спадом .88 + белая вспышка ядра.
+       Непрерывное блуждание убрано: движение = только сумма затухающих импульсов ударов. */
     let T = 0, spec = null, fallbackT0 = null;
     let mN = 0, hN = 0, pM2 = .12, pH2 = .12;
     let fastM = 0, slowM = 0, fastH = 0, slowH = 0;
     let lastM = -9, lastH = -9;
-    let midDecay = 0, highDecay = 0, driveM = 0, driveH = 0, coreGlow = 0;
-    let lastDM = 0, lastDH = 0, lastCG = 0;
+    let midStack = 0, highStack = 0;          // стек затухающих импульсов ударов
+    let midGlow = 0, coreGlow = 0;
+    let lastDM = 0, lastDH = 0, lastMG = 0, lastCG = 0;
     let colC = [], whiteC = null;
     const CAPS = [{ a: 1, b: 4, warn: 1 }];
     let capEls = [];
@@ -117,35 +118,51 @@
       hN += (h - hN) * (h > hN ? .6 : .22);
       fastM += (m - fastM) * .5; slowM += (m - slowM) * .06;
       fastH += (h - fastH) * .6; slowH += (h - slowH) * .06;
-      if (fastM > slowM * 1.2 && fastM > .10 && T - lastM > .12) { lastM = T; midDecay = 1; }   // удар середины
-      if (fastH > slowH * 1.2 && fastH > .10 && T - lastH > .09) { lastH = T; highDecay = 1; coreGlow = 1; } // удар верха
-      midDecay *= .92; highDecay *= .92; coreGlow *= .80;
-      // драйв зоны = огибающая + импульс удара (тот же характер, что level у наружки)
-      driveM = constrain(.45 * mN + .60 * midDecay, 0, 1);
-      driveH = constrain(.45 * hN + .60 * highDecay, 0, 1);
-      lastDM = driveM; lastDH = driveH; lastCG = coreGlow;
+
+      // удар СЕРЕДИНЫ: панч пропорционально силе + подсветка зоны
+      if (fastM > slowM * 1.35 && fastM > .15 && T - lastM > .11) {
+        lastM = T;
+        const s = constrain((fastM - slowM) * 3, .35, 1);
+        midStack = Math.min(1.25, midStack + s);
+        midGlow = 1;
+      }
+      // удар ВЕРХА: панч ядра + белая вспышка
+      if (fastH > slowH * 1.35 && fastH > .12 && T - lastH > .07) {
+        lastH = T;
+        const s = constrain((fastH - slowH) * 3, .35, 1);
+        highStack = Math.min(1.25, highStack + s);
+        coreGlow = 1;
+      }
+      midStack *= .90; highStack *= .88;      // тот же характер спада, что у наружки
+      midGlow *= .85; coreGlow *= .80;
+
+      const driveM = constrain(.05 * mN + midStack, 0, 1.25);
+      const driveH = constrain(.05 * hN + highStack, 0, 1.25);
+      lastDM = driveM; lastDH = driveH; lastMG = midGlow; lastCG = coreGlow;
     }
     function s01(x) { x = constrain(x, 0, 1); return x * x * (3 - 2 * x); }
     function ringRadii(size0) {
       const out = [];
       const N = Math.max(2, Math.ceil(Math.log(MIN_SIZE / size0) / Math.log(0.88)));
-      const dm = isPaused ? lastDM : driveM;
-      const dh = isPaused ? lastDH : driveH;
+      const dm = isPaused ? lastDM : constrain(.05 * mN + midStack, 0, 1.25);
+      const dh = isPaused ? lastDH : constrain(.05 * hN + highStack, 0, 1.25);
+      const mg = isPaused ? lastMG : midGlow;
       const cg = isPaused ? lastCG : coreGlow;
-      const zoomM = .25 * dm;      // середина: до +25%
-      const zoomH = .35 * dh;      // центр: до +35%
+      const zoomM = .30 * Math.min(dm, 1);    // середина: до +30% на удар
+      const zoomH = .40 * Math.min(dh, 1);    // центр: до +40% на удар
       let size = size0, i = 0;
       while (size > MIN_SIZE) {
         const u = i / (N - 1);
-        // зона 2 (середина): плато u ~.15-.23 (= радиус ~35-60%), рампы по 3-4 кольца
         const wm = s01((u - .07) / .08) * s01((.31 - u) / .08);
-        // зона 3 (верх): от u ~.37 к центру (= радиус < ~30%)
         const wh = s01((u - .27) / .10);
         const M = 1 + zoomM * wm + zoomH * wh;
+        const mixMid = mg * .30 * wm;                    // подсветка средней зоны на её удар
+        const mixHigh = cg * .45 * wh;                   // подсветка зоны верха
+        const mixCore = cg * .85 * ((u - .74) / .26);    // яркая вспышка самого ядра
         out.push({
           d: size * M,
           base: size,
-          mix: constrain(cg * .85 * ((u - .74) / .26), 0, .85)
+          mix: constrain(Math.max(mixCore, Math.max(mixMid, mixHigh)), 0, .9)
         });
         size *= 0.88; i++;
       }
@@ -345,9 +362,9 @@
         level = 0.15 + 0.1 * sin(frameCount / 30);
         bassEnergy = 0;
         const g = .5 - .5 * Math.cos(T * 3);
-        driveM = .3 + .25 * g; driveH = .25 + .22 * Math.cos(T * 3.7);
-        coreGlow *= .80;
-        lastDM = driveM; lastDH = driveH; lastCG = coreGlow;
+        midStack = .25 + .20 * g; highStack = .20 + .18 * Math.cos(T * 3.7);
+        midGlow = 0; coreGlow *= .80;
+        lastDM = midStack; lastDH = highStack; lastMG = 0; lastCG = coreGlow;
       }
 
       for (let i = particles.length - 1; i >= 0; i--) {
