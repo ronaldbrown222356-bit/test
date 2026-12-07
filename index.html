@@ -73,7 +73,7 @@
     let MAX_INIT_SIZE, MIN_SIZE;
     let initSize, initColIndex;
     let isPaused = false, pausedLevel = 0;
-    let song, amplitude, fft, level = 0, lastLevel = 0;
+    let song, amplitude, fft, fft2, level = 0, lastLevel = 0;
     let particles = [], lastBurstTime = 0, minBurstInterval = 300;
     let isAudioStarted = false;
     let detachedCircles = [];
@@ -84,81 +84,76 @@
     let lastDetachTime = 0;
     let songLoaded = false, songFailed = false, pendingStart = false;
 
-    /* === ТРИ ЗОНЫ, КАЖДАЯ = ДИСКРЕТНЫЕ УДАРЫ СВОЕЙ ПОЛОСЫ (как наружка от баса) ===
-       ЗОНА 1 наружка: бас/level -- не тронута;
-       ЗОНА 2 середина (200-2000 Гц): удар -> мгновенный панч пропорц. силе удара -> спад .90
-                                      + короткая подсветка зоны к белому на каждый удар;
-       ЗОНА 3 центр (2000-12000 Гц): то же самое со спадом .88 + белая вспышка ядра.
-       Непрерывное блуждание убрано: движение = только сумма затухающих импульсов ударов. */
-    let T = 0, spec = null, fallbackT0 = null;
-    let mN = 0, hN = 0, pM2 = .12, pH2 = .12;
-    let fastM = 0, slowM = 0, fastH = 0, slowH = 0;
+    /* === ТРИ ЗОНЫ, КАЖДАЯ = СВОЙ ДИАПАЗОН, КАЖДЫЙ УДАР = СВОЙ ПАНЧ ===
+       Ключ к синхрону: БЫСТРЫЙ FFT (smoothing .15) для средних/высоких -- транзиенты живы;
+       детектор удара = сырая дельта энергии полосы против адаптивного порога (как у баса),
+       без нормировки на пик (она раньше всё насыщала и гасила ритм).
+       ЗОНА 1 наружка: бас/level -- не тронута. ЗОНА 2: 200-2000 Гц. ЗОНА 3: 2000-12000 Гц + вспышка ядра. */
+    let T = 0, spec = null, spec2 = null, fallbackT0 = null;
+    let smoothM = 0, smoothH = 0, midAvgSlow = 0, highAvgSlow = 0;
+    let prevMidRaw = 0, prevHighRaw = 0;
     let lastM = -9, lastH = -9;
-    let midStack = 0, highStack = 0;          // стек затухающих импульсов ударов
-    let midGlow = 0, coreGlow = 0;
-    let lastDM = 0, lastDH = 0, lastMG = 0, lastCG = 0;
+    let midStack = 0, highStack = 0, midGlow = 0, coreGlow = 0;
+    let zM = 0, zH = 0, lastZM = 0, lastZH = 0, lastMG = 0, lastCG = 0;
     let colC = [], whiteC = null;
     const CAPS = [{ a: 1, b: 4, warn: 1 }];
     let capEls = [];
 
     function bandAvg(lo, hi) {
-      if (!spec) return 0;
-      let binHz = 22050 / spec.length;
-      try { binHz = getAudioContext().sampleRate / 2 / spec.length; } catch (e) {}
+      if (!spec2) return 0;
+      let binHz = 22050 / spec2.length;
+      try { binHz = getAudioContext().sampleRate / 2 / spec2.length; } catch (e) {}
       const i0 = Math.floor(lo / binHz), i1 = Math.max(i0 + 1, Math.floor(hi / binHz));
       let s = 0, n = 0;
-      for (let i = i0; i < i1 && i < spec.length; i++) { s += spec[i] / 255; n++; }
+      for (let i = i0; i < i1 && i < spec2.length; i++) { s += spec2[i] / 255; n++; }
       return n ? s / n : 0;
     }
     function analyzeInner() {
-      const mid = bandAvg(200, 2000), high = bandAvg(2000, 12000);
-      pM2 = Math.max(pM2 * .995, mid, .10); pH2 = Math.max(pH2 * .995, high, .10);
-      const m = constrain(mid / pM2, 0, 1), h = constrain(high / pH2, 0, 1);
-      mN += (m - mN) * (m > mN ? .5 : .2);
-      hN += (h - hN) * (h > hN ? .6 : .22);
-      fastM += (m - fastM) * .5; slowM += (m - slowM) * .06;
-      fastH += (h - fastH) * .6; slowH += (h - slowH) * .06;
+      spec2 = fft2.analyze();                       // быстрый FFT: удары средних/высоких видны
+      const midRaw = bandAvg(200, 2000), highRaw = bandAvg(2000, 12000);
+      smoothM = smoothM * .7 + midRaw * .3;         // сырая огибающая полосы (дышит с музыкой)
+      smoothH = smoothH * .7 + highRaw * .3;
+      midAvgSlow = midAvgSlow * .98 + midRaw * .02; // адаптивный порог от своей громкости
+      highAvgSlow = highAvgSlow * .98 + highRaw * .02;
+      const dM = midRaw - prevMidRaw, dH = highRaw - prevHighRaw;
+      prevMidRaw = midRaw; prevHighRaw = highRaw;
 
-      // удар СЕРЕДИНЫ: панч пропорционально силе + подсветка зоны
-      if (fastM > slowM * 1.35 && fastM > .15 && T - lastM > .11) {
+      if (dM > Math.max(.02, midAvgSlow * .25) && T - lastM > .10) {   // удар СЕРЕДИНЫ
         lastM = T;
-        const s = constrain((fastM - slowM) * 3, .35, 1);
+        const s = constrain(dM / (midAvgSlow * .6 + .02), .35, 1);
         midStack = Math.min(1.25, midStack + s);
         midGlow = 1;
       }
-      // удар ВЕРХА: панч ядра + белая вспышка
-      if (fastH > slowH * 1.35 && fastH > .12 && T - lastH > .07) {
+      if (dH > Math.max(.012, highAvgSlow * .25) && T - lastH > .06) { // удар ВЕРХА
         lastH = T;
-        const s = constrain((fastH - slowH) * 3, .35, 1);
+        const s = constrain(dH / (highAvgSlow * .6 + .012), .35, 1);
         highStack = Math.min(1.25, highStack + s);
         coreGlow = 1;
       }
-      midStack *= .90; highStack *= .88;      // тот же характер спада, что у наружки
+      midStack *= .90; highStack *= .88;            // тот же характер спада, что у наружки
       midGlow *= .85; coreGlow *= .80;
 
-      const driveM = constrain(.05 * mN + midStack, 0, 1.25);
-      const driveH = constrain(.05 * hN + highStack, 0, 1.25);
-      lastDM = driveM; lastDH = driveH; lastMG = midGlow; lastCG = coreGlow;
+      zM = constrain(smoothM * 1.4 + midStack * .30, 0, .38);   // середина: до +38% на удар
+      zH = constrain(smoothH * 1.6 + highStack * .34, 0, .46);  // центр: до +46% на удар
+      lastZM = zM; lastZH = zH; lastMG = midGlow; lastCG = coreGlow;
     }
     function s01(x) { x = constrain(x, 0, 1); return x * x * (3 - 2 * x); }
     function ringRadii(size0) {
       const out = [];
       const N = Math.max(2, Math.ceil(Math.log(MIN_SIZE / size0) / Math.log(0.88)));
-      const dm = isPaused ? lastDM : constrain(.05 * mN + midStack, 0, 1.25);
-      const dh = isPaused ? lastDH : constrain(.05 * hN + highStack, 0, 1.25);
+      const zm = isPaused ? lastZM : zM;
+      const zh = isPaused ? lastZH : zH;
       const mg = isPaused ? lastMG : midGlow;
       const cg = isPaused ? lastCG : coreGlow;
-      const zoomM = .30 * Math.min(dm, 1);    // середина: до +30% на удар
-      const zoomH = .40 * Math.min(dh, 1);    // центр: до +40% на удар
       let size = size0, i = 0;
       while (size > MIN_SIZE) {
         const u = i / (N - 1);
-        const wm = s01((u - .07) / .08) * s01((.31 - u) / .08);
-        const wh = s01((u - .27) / .10);
-        const M = 1 + zoomM * wm + zoomH * wh;
-        const mixMid = mg * .30 * wm;                    // подсветка средней зоны на её удар
-        const mixHigh = cg * .45 * wh;                   // подсветка зоны верха
-        const mixCore = cg * .85 * ((u - .74) / .26);    // яркая вспышка самого ядра
+        const wm = s01((u - .07) / .08) * s01((.31 - u) / .08);  // зона середины
+        const wh = s01((u - .27) / .10);                          // зона верха/центра
+        const M = 1 + zm * wm + zh * wh;
+        const mixMid = mg * .30 * wm;
+        const mixHigh = cg * .45 * wh;
+        const mixCore = cg * .85 * ((u - .74) / .26);
         out.push({
           d: size * M,
           base: size,
@@ -222,11 +217,13 @@
       amplitude = new p5.Amplitude();
       amplitude.smooth(0.8);
       fft = new p5.FFT(0.8, 1024);
+      fft2 = new p5.FFT(0.15, 1024);   // быстрый FFT для средних/высоких
 
       song = loadSound('m1.mp3', () => {
         songLoaded = true;
         amplitude.setInput(song);
         fft.setInput(song);
+        fft2.setInput(song);
         if (pendingStart) tryStartAudio();
       }, (err) => {
         console.error('m1.mp3 error:', err);
@@ -362,9 +359,9 @@
         level = 0.15 + 0.1 * sin(frameCount / 30);
         bassEnergy = 0;
         const g = .5 - .5 * Math.cos(T * 3);
-        midStack = .25 + .20 * g; highStack = .20 + .18 * Math.cos(T * 3.7);
+        zM = .10 + .08 * g; zH = .08 + .07 * Math.cos(T * 3.7);
         midGlow = 0; coreGlow *= .80;
-        lastDM = midStack; lastDH = highStack; lastMG = 0; lastCG = coreGlow;
+        lastZM = zM; lastZH = zH; lastMG = 0; lastCG = coreGlow;
       }
 
       for (let i = particles.length - 1; i >= 0; i--) {
