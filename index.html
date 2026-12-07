@@ -84,18 +84,18 @@
     let lastDetachTime = 0;
     let songLoaded = false, songFailed = false, pendingStart = false;
 
-    /* === ТРИ ЗОНЫ, КАЖДАЯ = СВОЙ ДИАПАЗОН, КАЖДЫЙ УДАР = СВОЙ ПАНЧ ===
-       Ключ к синхрону: БЫСТРЫЙ FFT (smoothing .15) для средних/высоких -- транзиенты живы;
-       детектор удара = сырая дельта энергии полосы против адаптивного порога (как у баса),
-       без нормировки на пик (она раньше всё насыщала и гасила ритм).
-       ЗОНА 1 наружка: бас/level -- не тронута. ЗОНА 2: 200-2000 Гц. ЗОНА 3: 2000-12000 Гц + вспышка ядра. */
+    /* === ТРИ ЗОНЫ БЕЗ ВСПЫШЕК: чистое движение в такт ===
+       ЗОНА 1 наружка: бас/level -- не тронута.
+       ЗОНА 2 середина (200-2000 Гц): удар = быстрая огибающая > медленной * 1.10 -> панч;
+       ЗОНА 3 центр (2000-12000 Гц): то же для верха; между ударами зоны дышат отклонением
+       энергии выше своей базы. Быстрый FFT (.15) сохраняет транзиенты. */
     let T = 0, spec = null, spec2 = null, fallbackT0 = null;
-    let smoothM = 0, smoothH = 0, midAvgSlow = 0, highAvgSlow = 0;
-    let prevMidRaw = 0, prevHighRaw = 0;
+    let fastM = 0, slowM = 0, baseM = .2;
+    let fastH = 0, slowH = 0, baseH = .1;
     let lastM = -9, lastH = -9;
-    let midStack = 0, highStack = 0, midGlow = 0, coreGlow = 0;
-    let zM = 0, zH = 0, lastZM = 0, lastZH = 0, lastMG = 0, lastCG = 0;
-    let colC = [], whiteC = null;
+    let midStack = 0, highStack = 0;
+    let zM = 0, zH = 0, lastZM = 0, lastZH = 0;
+    let colC = [];
     const CAPS = [{ a: 1, b: 4, warn: 1 }];
     let capEls = [];
 
@@ -109,33 +109,30 @@
       return n ? s / n : 0;
     }
     function analyzeInner() {
-      spec2 = fft2.analyze();                       // быстрый FFT: удары средних/высоких видны
-      const midRaw = bandAvg(200, 2000), highRaw = bandAvg(2000, 12000);
-      smoothM = smoothM * .7 + midRaw * .3;         // сырая огибающая полосы (дышит с музыкой)
-      smoothH = smoothH * .7 + highRaw * .3;
-      midAvgSlow = midAvgSlow * .98 + midRaw * .02; // адаптивный порог от своей громкости
-      highAvgSlow = highAvgSlow * .98 + highRaw * .02;
-      const dM = midRaw - prevMidRaw, dH = highRaw - prevHighRaw;
-      prevMidRaw = midRaw; prevHighRaw = highRaw;
+      spec2 = fft2.analyze();
+      const rawM = bandAvg(200, 2000), rawH = bandAvg(2000, 12000);
+      fastM += (rawM - fastM) * .5;  slowM += (rawM - slowM) * .05;  baseM += (rawM - baseM) * .01;
+      fastH += (rawH - fastH) * .6;  slowH += (rawH - slowH) * .05;  baseH += (rawH - baseH) * .01;
 
-      if (dM > Math.max(.02, midAvgSlow * .25) && T - lastM > .10) {   // удар СЕРЕДИНЫ
+      // удар СЕРЕДИНЫ: быстрая огибающая обгоняет медленную -> панч пропорц. силе
+      if (fastM > slowM * 1.10 + .008 && T - lastM > .09) {
         lastM = T;
-        const s = constrain(dM / (midAvgSlow * .6 + .02), .35, 1);
-        midStack = Math.min(1.25, midStack + s);
-        midGlow = 1;
+        midStack = Math.min(1.3, midStack + constrain((fastM - slowM) / (slowM * .5 + .01), .3, 1));
       }
-      if (dH > Math.max(.012, highAvgSlow * .25) && T - lastH > .06) { // удар ВЕРХА
+      // удар ВЕРХА
+      if (fastH > slowH * 1.12 + .006 && T - lastH > .06) {
         lastH = T;
-        const s = constrain(dH / (highAvgSlow * .6 + .012), .35, 1);
-        highStack = Math.min(1.25, highStack + s);
-        coreGlow = 1;
+        highStack = Math.min(1.3, highStack + constrain((fastH - slowH) / (slowH * .5 + .008), .3, 1));
       }
-      midStack *= .90; highStack *= .88;            // тот же характер спада, что у наружки
-      midGlow *= .85; coreGlow *= .80;
+      midStack *= .90; highStack *= .88;   // характер спада как у наружки
 
-      zM = constrain(smoothM * 1.4 + midStack * .30, 0, .38);   // середина: до +38% на удар
-      zH = constrain(smoothH * 1.6 + highStack * .34, 0, .46);  // центр: до +46% на удар
-      lastZM = zM; lastZH = zH; lastMG = midGlow; lastCG = coreGlow;
+      // дыхание между ударами: отклонение энергии выше своей базы
+      const swellM = constrain((rawM - baseM) * 2.5, 0, .25);
+      const swellH = constrain((rawH - baseH) * 3.0, 0, .30);
+
+      zM = constrain(midStack * .45 + swellM, 0, .50);   // середина: до +50%
+      zH = constrain(highStack * .50 + swellH, 0, .55);   // центр: до +55%
+      lastZM = zM; lastZH = zH;
     }
     function s01(x) { x = constrain(x, 0, 1); return x * x * (3 - 2 * x); }
     function ringRadii(size0) {
@@ -143,22 +140,12 @@
       const N = Math.max(2, Math.ceil(Math.log(MIN_SIZE / size0) / Math.log(0.88)));
       const zm = isPaused ? lastZM : zM;
       const zh = isPaused ? lastZH : zH;
-      const mg = isPaused ? lastMG : midGlow;
-      const cg = isPaused ? lastCG : coreGlow;
       let size = size0, i = 0;
       while (size > MIN_SIZE) {
         const u = i / (N - 1);
-        const wm = s01((u - .07) / .08) * s01((.31 - u) / .08);  // зона середины
-        const wh = s01((u - .27) / .10);                          // зона верха/центра
-        const M = 1 + zm * wm + zh * wh;
-        const mixMid = mg * .30 * wm;
-        const mixHigh = cg * .45 * wh;
-        const mixCore = cg * .85 * ((u - .74) / .26);
-        out.push({
-          d: size * M,
-          base: size,
-          mix: constrain(Math.max(mixCore, Math.max(mixMid, mixHigh)), 0, .9)
-        });
+        const wm = s01((u - .06) / .10) * s01((.32 - u) / .10);  // зона середины
+        const wh = s01((u - .26) / .12);                         // зона верха/центра
+        out.push({ d: size * (1 + zm * wm + zh * wh), base: size });
         size *= 0.88; i++;
       }
       return out;
@@ -208,7 +195,6 @@
       cnv.style('z-index', '1');
       rectMode(CENTER); noStroke();
       colC = cols.map(c => color(c));
-      whiteC = color('#ffffff');
       MAX_INIT_SIZE = max(width, height) * 0.45;
       MIN_SIZE = 8;
       initSize = MAX_INIT_SIZE; initColIndex = 0;
@@ -217,7 +203,7 @@
       amplitude = new p5.Amplitude();
       amplitude.smooth(0.8);
       fft = new p5.FFT(0.8, 1024);
-      fft2 = new p5.FFT(0.15, 1024);   // быстрый FFT для средних/высоких
+      fft2 = new p5.FFT(0.15, 1024);
 
       song = loadSound('m1.mp3', () => {
         songLoaded = true;
@@ -359,9 +345,8 @@
         level = 0.15 + 0.1 * sin(frameCount / 30);
         bassEnergy = 0;
         const g = .5 - .5 * Math.cos(T * 3);
-        zM = .10 + .08 * g; zH = .08 + .07 * Math.cos(T * 3.7);
-        midGlow = 0; coreGlow *= .80;
-        lastZM = zM; lastZH = zH; lastMG = 0; lastCG = coreGlow;
+        zM = .10 + .10 * g; zH = .08 + .09 * Math.cos(T * 3.7);
+        lastZM = zM; lastZH = zH;
       }
 
       for (let i = particles.length - 1; i >= 0; i--) {
@@ -414,20 +399,16 @@
     function drawCirclesBeat(currentLevel) {
       const rings = ringRadii(initSize * map(currentLevel, 0, 0.6, 1, 1.8));
       for (let i = 0; i < rings.length; i++) {
-        const r = rings[i];
-        const base = colC[(initColIndex + i) % colC.length];
-        fill(r.mix > 0 ? lerpColor(base, whiteC, r.mix) : base);
-        ellipse(width / 2, height / 2, r.d, r.d);
+        fill(colC[(initColIndex + i) % colC.length]);
+        ellipse(width / 2, height / 2, rings[i].d, rings[i].d);
       }
     }
 
     function drawCirclesStatic(currentLevel) {
       const rings = ringRadii(initSize * map(currentLevel, 0, 0.5, 1, 1.5));
       for (let i = 0; i < rings.length; i++) {
-        const r = rings[i];
-        const base = colC[(initColIndex + i) % colC.length];
-        fill(r.mix > 0 ? lerpColor(base, whiteC, r.mix) : base);
-        ellipse(width / 2, height / 2, r.d, r.d);
+        fill(colC[(initColIndex + i) % colC.length]);
+        ellipse(width / 2, height / 2, rings[i].d, rings[i].d);
       }
     }
 
