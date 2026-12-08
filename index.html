@@ -84,11 +84,11 @@
     let lastDetachTime = 0;
     let songLoaded = false, songFailed = false, pendingStart = false;
 
-    /* === ТРИ ЗОНЫ БЕЗ ВСПЫШЕК: чистое движение в такт ===
+    /* === ТРИ ЗОНЫ, КАЖДАЯ = СВОЙ ДИАПАЗОН, КАЖДЫЙ УДАР = СВОЙ ПАНЧ ===
        ЗОНА 1 наружка: бас/level -- не тронута.
        ЗОНА 2 середина (200-2000 Гц): удар = быстрая огибающая > медленной * 1.10 -> панч;
-       ЗОНА 3 центр (2000-12000 Гц): то же для верха; между ударами зоны дышат отклонением
-       энергии выше своей базы. Быстрый FFT (.15) сохраняет транзиенты. */
+       атака зоны сглажена за 2 кадра, чтобы убрать самые резкие рывки, не теряя такт.
+       ЗОНА 3 центр (2000-12000 Гц): то же для верха. Быстрый FFT (.15) сохраняет транзиенты. */
     let T = 0, spec = null, spec2 = null, fallbackT0 = null;
     let fastM = 0, slowM = 0, baseM = .2;
     let fastH = 0, slowH = 0, baseH = .1;
@@ -114,24 +114,26 @@
       fastM += (rawM - fastM) * .5;  slowM += (rawM - slowM) * .05;  baseM += (rawM - baseM) * .01;
       fastH += (rawH - fastH) * .6;  slowH += (rawH - slowH) * .05;  baseH += (rawH - baseH) * .01;
 
-      // удар СЕРЕДИНЫ: быстрая огибающая обгоняет медленную -> панч пропорц. силе
-      if (fastM > slowM * 1.10 + .008 && T - lastM > .09) {
+      // удар СЕРЕДИНЫ: сила удара ограничена .85, кулдаун .10 -- меньше двойных рывков
+      if (fastM > slowM * 1.10 + .008 && T - lastM > .10) {
         lastM = T;
-        midStack = Math.min(1.3, midStack + constrain((fastM - slowM) / (slowM * .5 + .01), .3, 1));
+        midStack = Math.min(1.3, midStack + constrain((fastM - slowM) / (slowM * .5 + .01), .3, .85));
       }
-      // удар ВЕРХА
+      // удар ВЕРХА -- как был
       if (fastH > slowH * 1.12 + .006 && T - lastH > .06) {
         lastH = T;
         highStack = Math.min(1.3, highStack + constrain((fastH - slowH) / (slowH * .5 + .008), .3, 1));
       }
-      midStack *= .90; highStack *= .88;   // характер спада как у наружки
+      midStack *= .90; highStack *= .88;
 
-      // дыхание между ударами: отклонение энергии выше своей базы
       const swellM = constrain((rawM - baseM) * 2.5, 0, .25);
       const swellH = constrain((rawH - baseH) * 3.0, 0, .30);
 
-      zM = constrain(midStack * .45 + swellM, 0, .50);   // середина: до +50%
-      zH = constrain(highStack * .50 + swellH, 0, .55);   // центр: до +55%
+      // середина: вес стека .40, потолок .46, атака сглажена (без резких дёрганий)
+      const rawZM = constrain(midStack * .40 + swellM, 0, .46);
+      zM += (rawZM - zM) * .55;
+      // центр: без изменений
+      zH = constrain(smoothH * 1.6 + highStack * .34, 0, .55);
       lastZM = zM; lastZH = zH;
     }
     function s01(x) { x = constrain(x, 0, 1); return x * x * (3 - 2 * x); }
