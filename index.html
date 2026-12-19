@@ -76,12 +76,9 @@
     let song, amplitude, fft, fft2, level = 0, lastLevel = 0;
     let particles = [], lastBurstTime = 0, minBurstInterval = 300;
     let isAudioStarted = false;
-    let detachedCircles = [];
-    let DETACH_LIFE = 150;
     let bassEnergy = 0, prevBassEnergy = 0;
     let beatDecay = 0;
     let smoothLevel = 0, pulseIntensity = 0;
-    let lastDetachTime = 0;
     let songLoaded = false, songFailed = false, pendingStart = false;
 
     let T = 0, spec = null, spec2 = null, fallbackT0 = null;
@@ -275,7 +272,7 @@
       if (isPaused) {
         pausedLevel = level;
         if (song && song.isLoaded()) song.pause();
-        particles = []; detachedCircles = [];
+        particles = [];
       } else { safeLoop(); lastBurstTime = millis(); }
     }
 
@@ -313,12 +310,6 @@
           lastBurstTime = now;
         }
         lastLevel = level;
-
-        const currentMaxSize = initSize * map(level, 0, 0.6, 1, 1.5);
-        if (currentMaxSize >= width * 0.95 && detachedCircles.length === 0 && now - lastDetachTime > 3500) {
-          detachCircle({ size: currentMaxSize * 0.9, color: cols[initColIndex % cols.length] });
-          lastDetachTime = now;
-        }
       } else {
         level = 0.3 + 0.15 * sin(frameCount / 30);
         bassEnergy = 0;
@@ -332,73 +323,12 @@
         if (particles[i].isDead()) particles.splice(i, 1);
       }
       drawCirclesBeat(level);
-      drawDetached();
 
       initSize -= MAX_INIT_SIZE * 0.00104 * (10 + abs(sin(frameCount / 150)));
       if (initSize < MAX_INIT_SIZE * 0.88) {
         initSize /= 0.88;
         initColIndex = (initColIndex + cols.length - 1) % cols.length;
       }
-    }
-
-    function detachCircle(circle) {
-      let angle = random(TWO_PI);
-      let speed = random(1.2, 2.5);
-      detachedCircles.push({
-        size: circle.size, color: circle.color,
-        x: width / 2, y: height / 2,       // <-- целые координаты центра
-        vx: 0, vy: 0,                        // <-- первый кадр БЕЗ движения
-        targetVx: cos(angle) * speed,         // скорость нарастает за 3 кадра
-        targetVy: sin(angle) * speed,
-        age: 0,                               // счётчик кадров жизни
-        life: DETACH_LIFE, maxLife: DETACH_LIFE
-      });
-    }
-
-    /* ИСПРАВЛЕНО: кольцо рисуется ОДНИМ вызовом arc() с evenodd,
-       центр жёстко (d.x, d.y), первый кадр без смещения. */
-    function drawDetached() {
-      const ctx = drawingContext;
-      push();
-      noStroke();
-      for (let i = detachedCircles.length - 1; i >= 0; i--) {
-        let d = detachedCircles[i];
-        d.age++;
-
-        // Скорость нарастает плавно за первые 3 кадра — нет рывка
-        if (d.age <= 3) {
-          let t = d.age / 3;
-          d.vx = d.targetVx * t;
-          d.vy = d.targetVy * t;
-        } else {
-          d.vx = d.targetVx;
-          d.vy = d.targetVy;
-        }
-
-        d.x += d.vx;
-        d.y += d.vy;
-        d.life--;
-        d.size *= 0.994;
-
-        let alpha = map(d.life, 0, d.maxLife * 0.4, 0, 255);
-        alpha = min(alpha, 255);
-        const c = color(d.color);
-        const outerR = d.size / 2;
-        const innerR = outerR * 0.80;
-
-        // Один вызов arc() с evenodd — идеальный центр, никакого рассинхрона
-        ctx.save();
-        ctx.globalAlpha = alpha / 255;
-        ctx.fillStyle = 'rgb(' + (red(c)|0) + ',' + (green(c)|0) + ',' + (blue(c)|0) + ')';
-        ctx.beginPath();
-        ctx.arc(d.x, d.y, outerR, 0, TWO_PI);           // внешний край
-        ctx.arc(d.x, d.y, innerR, 0, TWO_PI, true);     // дырка (reverse)
-        ctx.fill('evenodd');
-        ctx.restore();
-
-        if (d.life <= 0) detachedCircles.splice(i, 1);
-      }
-      pop();
     }
 
     function drawCirclesBeat(currentLevel) {
