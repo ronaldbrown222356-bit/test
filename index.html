@@ -77,7 +77,7 @@
     let particles = [], lastBurstTime = 0, minBurstInterval = 300;
     let isAudioStarted = false;
     let detachedCircles = [];
-    let DETACH_LIFE = 150;                 // <-- было 240: кольцо живёт короче
+    let DETACH_LIFE = 150;
     let bassEnergy = 0, prevBassEnergy = 0;
     let beatDecay = 0;
     let smoothLevel = 0, pulseIntensity = 0;
@@ -315,7 +315,6 @@
         lastLevel = level;
 
         const currentMaxSize = initSize * map(level, 0, 0.6, 1, 1.5);
-        // отрыв реже: кулдаун 3500 мс (было 2000)
         if (currentMaxSize >= width * 0.95 && detachedCircles.length === 0 && now - lastDetachTime > 3500) {
           detachCircle({ size: currentMaxSize * 0.9, color: cols[initColIndex % cols.length] });
           lastDetachTime = now;
@@ -353,27 +352,32 @@
       });
     }
 
-    /* === ИСПРАВЛЕНО: отлетает КОЛЬЦО (ободок), а не залитый диск.
-       Залитый диск на новой палитре закрывал весь экран (скрины 1-2).
-       Рисуем через canvas evenodd: внешний круг минус внутренний. === */
+    /* ИСПРАВЛЕНО: кольцо рисуется через p5 ellipse + mask,
+       без смещения центра. Используется два эллипса: внешний цветной
+       и внутренний чёрный (дырка). */
     function drawDetached() {
-      const ctx = drawingContext;
+      push();
+      noStroke();
       for (let i = detachedCircles.length - 1; i >= 0; i--) {
         let d = detachedCircles[i];
-        d.x += d.vx; d.y += d.vy; d.life--; d.size *= 0.994;   // сжимается быстрее
+        d.x += d.vx; d.y += d.vy; d.life--; d.size *= 0.994;
         let alpha = map(d.life, 0, d.maxLife * 0.4, 0, 255);
         alpha = min(alpha, 255);
         const c = color(d.color);
-        ctx.save();
-        ctx.globalAlpha = alpha / 255;
-        ctx.fillStyle = 'rgb(' + (red(c) | 0) + ',' + (green(c) | 0) + ',' + (blue(c) | 0) + ')';
-        ctx.beginPath();
-        ctx.arc(d.x, d.y, d.size / 2, 0, Math.PI * 2);          // внешний край
-        ctx.arc(d.x, d.y, d.size / 2 * 0.80, 0, Math.PI * 2, true); // «дырка»
-        ctx.fill('evenodd');
-        ctx.restore();
+        const outerR = d.size / 2;
+        const innerR = outerR * 0.80;
+
+        // Внешний цветной диск
+        fill(red(c), green(c), blue(c), alpha);
+        ellipse(d.x, d.y, outerR * 2, outerR * 2);
+
+        // Чёрная «дырка» внутри — делает кольцо
+        fill(0, 0, 0, alpha);
+        ellipse(d.x, d.y, innerR * 2, innerR * 2);
+
         if (d.life <= 0) detachedCircles.splice(i, 1);
       }
+      pop();
     }
 
     function drawCirclesBeat(currentLevel) {
