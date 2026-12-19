@@ -77,7 +77,7 @@
     let particles = [], lastBurstTime = 0, minBurstInterval = 300;
     let isAudioStarted = false;
     let detachedCircles = [];
-    let DETACH_LIFE = 240;
+    let DETACH_LIFE = 150;                 // <-- было 240: кольцо живёт короче
     let bassEnergy = 0, prevBassEnergy = 0;
     let beatDecay = 0;
     let smoothLevel = 0, pulseIntensity = 0;
@@ -194,7 +194,7 @@
       cnv.parent('stage');
       rectMode(CENTER); noStroke();
       colC = cols.map(c => color(c));
-      MAX_INIT_SIZE = width * 0.66;   // <-- 713px: в покое ~66% ширины
+      MAX_INIT_SIZE = width * 0.66;
       MIN_SIZE = 8;
       initSize = MAX_INIT_SIZE; initColIndex = 0;
       buildCaptions(); layoutCaptions(); fitStage();
@@ -315,13 +315,13 @@
         lastLevel = level;
 
         const currentMaxSize = initSize * map(level, 0, 0.6, 1, 1.5);
-        // отрыв круга теперь привязан к ШИРИНЕ (в портрете maxDim = высота и эффект не срабатывал)
-        if (currentMaxSize >= width * 0.95 && detachedCircles.length === 0 && now - lastDetachTime > 2000) {
-          detachCircle({ size: currentMaxSize, color: cols[initColIndex % cols.length] });
+        // отрыв реже: кулдаун 3500 мс (было 2000)
+        if (currentMaxSize >= width * 0.95 && detachedCircles.length === 0 && now - lastDetachTime > 3500) {
+          detachCircle({ size: currentMaxSize * 0.9, color: cols[initColIndex % cols.length] });
           lastDetachTime = now;
         }
       } else {
-        level = 0.3 + 0.15 * sin(frameCount / 30);   // idle-пульс крупнее
+        level = 0.3 + 0.15 * sin(frameCount / 30);
         bassEnergy = 0;
         const g = .5 - .5 * Math.cos(T * 3);
         zM = .10 + .10 * g; zH = .08 + .09 * Math.cos(T * 3.7);
@@ -352,18 +352,30 @@
         life: DETACH_LIFE, maxLife: DETACH_LIFE
       });
     }
+
+    /* === ИСПРАВЛЕНО: отлетает КОЛЬЦО (ободок), а не залитый диск.
+       Залитый диск на новой палитре закрывал весь экран (скрины 1-2).
+       Рисуем через canvas evenodd: внешний круг минус внутренний. === */
     function drawDetached() {
+      const ctx = drawingContext;
       for (let i = detachedCircles.length - 1; i >= 0; i--) {
         let d = detachedCircles[i];
-        d.x += d.vx; d.y += d.vy; d.life--; d.size *= 0.998;
+        d.x += d.vx; d.y += d.vy; d.life--; d.size *= 0.994;   // сжимается быстрее
         let alpha = map(d.life, 0, d.maxLife * 0.4, 0, 255);
         alpha = min(alpha, 255);
-        noStroke();
-        fill(red(d.color), green(d.color), blue(d.color), alpha);
-        ellipse(d.x, d.y, d.size, d.size);
+        const c = color(d.color);
+        ctx.save();
+        ctx.globalAlpha = alpha / 255;
+        ctx.fillStyle = 'rgb(' + (red(c) | 0) + ',' + (green(c) | 0) + ',' + (blue(c) | 0) + ')';
+        ctx.beginPath();
+        ctx.arc(d.x, d.y, d.size / 2, 0, Math.PI * 2);          // внешний край
+        ctx.arc(d.x, d.y, d.size / 2 * 0.80, 0, Math.PI * 2, true); // «дырка»
+        ctx.fill('evenodd');
+        ctx.restore();
         if (d.life <= 0) detachedCircles.splice(i, 1);
       }
     }
+
     function drawCirclesBeat(currentLevel) {
       const rings = ringRadii(initSize * map(currentLevel, 0, 0.6, 1, 1.5));
       for (let i = 0; i < rings.length; i++) {
