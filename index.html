@@ -69,7 +69,7 @@
   <script>
     const STAGE_W = 1080, STAGE_H = 1920;
 
-    let cols = ['#ffb901','#d13e1b','#9f124a','#e591b2','#47c9dd','#ffffff','#ffb901','#d13e1b','#9f124a','#e591b2','#47c9dd'];
+    let cols = ['#14471E','#68904D','#C8D2D1','#EE9B01','#DA6A00','#ffffff','#14471E','#68904D','#C8D2D1','#EE9B01','#DA6A00'];
     let MAX_INIT_SIZE, MIN_SIZE;
     let initSize, initColIndex;
     let isPaused = false, pausedLevel = 0;
@@ -204,12 +204,12 @@
       fft = new p5.FFT(0.8, 1024);
       fft2 = new p5.FFT(0.15, 1024);
 
-      song = loadSound('m2.mp3', () => {
+      song = loadSound('m3.mp3', () => {
         songLoaded = true;
         amplitude.setInput(song); fft.setInput(song); fft2.setInput(song);
         if (pendingStart) tryStartAudio();
       }, (err) => {
-        console.error('m2.mp3 error:', err);
+        console.error('m3.mp3 error:', err);
         songFailed = true; songLoaded = true;
         if (pendingStart) tryStartAudio();
       });
