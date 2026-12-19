@@ -346,34 +346,55 @@
       let speed = random(1.2, 2.5);
       detachedCircles.push({
         size: circle.size, color: circle.color,
-        x: width / 2, y: height / 2,
-        vx: cos(angle) * speed, vy: sin(angle) * speed,
+        x: width / 2, y: height / 2,       // <-- целые координаты центра
+        vx: 0, vy: 0,                        // <-- первый кадр БЕЗ движения
+        targetVx: cos(angle) * speed,         // скорость нарастает за 3 кадра
+        targetVy: sin(angle) * speed,
+        age: 0,                               // счётчик кадров жизни
         life: DETACH_LIFE, maxLife: DETACH_LIFE
       });
     }
 
-    /* ИСПРАВЛЕНО: кольцо рисуется через p5 ellipse + mask,
-       без смещения центра. Используется два эллипса: внешний цветной
-       и внутренний чёрный (дырка). */
+    /* ИСПРАВЛЕНО: кольцо рисуется ОДНИМ вызовом arc() с evenodd,
+       центр жёстко (d.x, d.y), первый кадр без смещения. */
     function drawDetached() {
+      const ctx = drawingContext;
       push();
       noStroke();
       for (let i = detachedCircles.length - 1; i >= 0; i--) {
         let d = detachedCircles[i];
-        d.x += d.vx; d.y += d.vy; d.life--; d.size *= 0.994;
+        d.age++;
+
+        // Скорость нарастает плавно за первые 3 кадра — нет рывка
+        if (d.age <= 3) {
+          let t = d.age / 3;
+          d.vx = d.targetVx * t;
+          d.vy = d.targetVy * t;
+        } else {
+          d.vx = d.targetVx;
+          d.vy = d.targetVy;
+        }
+
+        d.x += d.vx;
+        d.y += d.vy;
+        d.life--;
+        d.size *= 0.994;
+
         let alpha = map(d.life, 0, d.maxLife * 0.4, 0, 255);
         alpha = min(alpha, 255);
         const c = color(d.color);
         const outerR = d.size / 2;
         const innerR = outerR * 0.80;
 
-        // Внешний цветной диск
-        fill(red(c), green(c), blue(c), alpha);
-        ellipse(d.x, d.y, outerR * 2, outerR * 2);
-
-        // Чёрная «дырка» внутри — делает кольцо
-        fill(0, 0, 0, alpha);
-        ellipse(d.x, d.y, innerR * 2, innerR * 2);
+        // Один вызов arc() с evenodd — идеальный центр, никакого рассинхрона
+        ctx.save();
+        ctx.globalAlpha = alpha / 255;
+        ctx.fillStyle = 'rgb(' + (red(c)|0) + ',' + (green(c)|0) + ',' + (blue(c)|0) + ')';
+        ctx.beginPath();
+        ctx.arc(d.x, d.y, outerR, 0, TWO_PI);           // внешний край
+        ctx.arc(d.x, d.y, innerR, 0, TWO_PI, true);     // дырка (reverse)
+        ctx.fill('evenodd');
+        ctx.restore();
 
         if (d.life <= 0) detachedCircles.splice(i, 1);
       }
