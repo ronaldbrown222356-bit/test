@@ -3,84 +3,102 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <title>Stroboscope - Neon</title>
+  <title>Stroboscope - Forest</title>
   <link rel="icon" type="image/png" sizes="16x16" href="favicon16x16.png">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.7.0/p5.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.7.0/addons/p5.sound.min.js"></script>
   <style>
     body { margin: 0; padding: 0; overflow: hidden; background: #000; cursor: default; }
-
-    #stage {
-      position: fixed;
-      left: 50%; top: 50%;
-      width: 1080px; height: 1920px;
-      transform-origin: center center;
-      transform: translate(-50%, -50%);
-      background: #000;
-    }
-    #stage canvas { display: block; position: absolute; top: 0; left: 0; z-index: 1; }
+    canvas { display: block; position: fixed; top: 0; left: 0; z-index: 1; }
 
     #playBtn {
       position: fixed;
-      right: 30px; bottom: 26px;
+      right: 30px;
+      bottom: 26px;
       z-index: 1000;
-      background: transparent; border: none; padding: 0; cursor: pointer;
+      background: transparent;
+      border: none;
+      padding: 0;
+      cursor: pointer;
       transform: rotate(-5deg);
       transition: transform .2s ease, opacity .4s ease;
     }
     #playBtn:hover  { transform: rotate(-5deg) scale(1.07); }
     #playBtn:active { transform: rotate(-5deg) scale(.95); }
     #playBtn.hidden { opacity: 0; pointer-events: none; }
+
     #playBtn .scribble {
-      position: absolute; left: -14px; top: -10px;
-      width: calc(100% + 28px); height: calc(100% + 20px); z-index: -1;
+      position: absolute;
+      left: -14px;
+      top: -10px;
+      width: calc(100% + 28px);
+      height: calc(100% + 20px);
+      z-index: -1;
     }
     #playBtn .sticker {
-      position: relative; display: inline-block;
+      position: relative;
+      display: inline-block;
       font-family: Impact, 'Arial Black', Haettenschweiler, sans-serif;
-      font-size: 36px; letter-spacing: 3px; color: #fff;
-      background: #000; padding: 4px 20px 8px;
-      border: 3px solid #fff;
+      font-size: 36px;
+      letter-spacing: 3px;
+      color: #fff;
+      background: #1B5E20;
+      padding: 4px 20px 8px;
+      border: 3px solid #C0C0C0;
       border-radius: 24px 18px 26px 16px / 18px 26px 16px 24px;
-      transform: skewX(-8deg); text-shadow: 0 0 1px #fff; white-space: nowrap;
+      transform: skewX(-8deg);
+      text-shadow: 1px 1px 0 #000;
+      white-space: nowrap;
     }
     #playBtn .sticker.waiting { animation: blinkLoad 0.8s ease-in-out infinite; }
     @keyframes blinkLoad { 0%,100% { opacity: 1; } 50% { opacity: 0.45; } }
 
-    #captions { position: absolute; inset: 0; pointer-events: none; z-index: 99999;
-      font-family: system-ui, "Segoe UI", Roboto, sans-serif; }
-    #captions .cap { position: absolute; left: 50%; transform: translate(-50%,-50%);
-      text-align: center; opacity: 0; font-weight: 800; letter-spacing: .06em; }
+    #captions { position: fixed; inset: 0; pointer-events: none; z-index: 99999; font-family: system-ui, "Segoe UI", Roboto, sans-serif; }
+    #captions .cap { position: absolute; left: 50%; transform: translate(-50%,-50%); text-align: center; opacity: 0; font-weight: 800; letter-spacing: .06em; }
   </style>
 </head>
 <body>
-  <div id="stage">
-    <div id="captions"></div>
-  </div>
   <button id="playBtn" title="Play sound">
     <svg class="scribble" viewBox="0 0 150 90" xmlns="http://www.w3.org/2000/svg">
-      <path d="M8 78 C 40 50, 80 30, 142 10" stroke="#e01b2f" stroke-width="6" fill="none" stroke-linecap="round"/>
-      <path d="M10 12 C 50 35, 95 58, 140 78" stroke="#e01b2f" stroke-width="6" fill="none" stroke-linecap="round"/>
-      <path d="M25 84 C 60 66, 105 44, 128 26" stroke="#e01b2f" stroke-width="4" fill="none" stroke-linecap="round" opacity=".75"/>
+      <path d="M8 78 C 40 50, 80 30, 142 10" stroke="#D4A017" stroke-width="6" fill="none" stroke-linecap="round"/>
+      <path d="M10 12 C 50 35, 95 58, 140 78" stroke="#D4A017" stroke-width="6" fill="none" stroke-linecap="round"/>
+      <path d="M25 84 C 60 66, 105 44, 128 26" stroke="#D4A017" stroke-width="4" fill="none" stroke-linecap="round" opacity=".75"/>
     </svg>
     <span class="sticker">PLAY</span>
   </button>
+  <div id="captions"></div>
 
   <script>
-    const STAGE_W = 1080, STAGE_H = 1920;
-
-    let cols = ['#9AA8A8','#466A44','#E0D5BE','#E0908D','#C7495C','#ffffff','#680003','#BC0000','#F5704A','#EFB9AD','#828D00'];
+    /* === ПАЛИТРА ИЗ КАРТИНКИ: серый, золото, зелёный, оливковый, белый === */
+    let cols = [
+      '#C0C0C0', // светло-серый
+      '#E8A000', // золотисто-оранжевый
+      '#CC6600', // тёмный оранжевый
+      '#FFFFFF', // белый
+      '#1B5E20', // тёмно-зелёный
+      '#6B8E4E', // оливково-зелёный
+      '#C0C0C0',
+      '#E8A000',
+      '#CC6600',
+      '#1B5E20',
+      '#6B8E4E'
+    ];
+    
     let MAX_INIT_SIZE, MIN_SIZE;
     let initSize, initColIndex;
     let isPaused = false, pausedLevel = 0;
     let song, amplitude, fft, fft2, level = 0, lastLevel = 0;
     let particles = [], lastBurstTime = 0, minBurstInterval = 300;
     let isAudioStarted = false;
+    let detachedCircles = [];
+    let DETACH_LIFE = 160;
     let bassEnergy = 0, prevBassEnergy = 0;
     let beatDecay = 0;
     let smoothLevel = 0, pulseIntensity = 0;
+    let lastDetachTime = 0;
     let songLoaded = false, songFailed = false, pendingStart = false;
 
+    /* === ТРИ ЗОНЫ БЕЗ ВСПЫШЕК: чистое движение в такт === */
     let T = 0, spec = null, spec2 = null, fallbackT0 = null;
     let fastM = 0, slowM = 0, baseM = .2;
     let fastH = 0, slowH = 0, baseH = .1;
@@ -100,15 +118,16 @@
       for (let i = i0; i < i1 && i < spec2.length; i++) { s += spec2[i] / 255; n++; }
       return n ? s / n : 0;
     }
+    
     function analyzeInner() {
       spec2 = fft2.analyze();
       const rawM = bandAvg(200, 2000), rawH = bandAvg(2000, 12000);
       fastM += (rawM - fastM) * .5;  slowM += (rawM - slowM) * .05;  baseM += (rawM - baseM) * .01;
       fastH += (rawH - fastH) * .6;  slowH += (rawH - slowH) * .05;  baseH += (rawH - baseH) * .01;
 
-      if (fastM > slowM * 1.10 + .008 && T - lastM > .10) {
+      if (fastM > slowM * 1.10 + .008 && T - lastM > .09) {
         lastM = T;
-        midStack = Math.min(1.3, midStack + constrain((fastM - slowM) / (slowM * .5 + .01), .3, .85));
+        midStack = Math.min(1.3, midStack + constrain((fastM - slowM) / (slowM * .5 + .01), .3, 1));
       }
       if (fastH > slowH * 1.12 + .006 && T - lastH > .06) {
         lastH = T;
@@ -119,12 +138,19 @@
       const swellM = constrain((rawM - baseM) * 2.5, 0, .25);
       const swellH = constrain((rawH - baseH) * 3.0, 0, .30);
 
-      const rawZM = constrain(midStack * .40 + swellM, 0, .46);
-      zM += (rawZM - zM) * .55;
+      zM = constrain(midStack * .45 + swellM, 0, .50);
       zH = constrain(highStack * .50 + swellH, 0, .55);
       lastZM = zM; lastZH = zH;
     }
+
+    /* === НОВОЕ: ограниченный масштаб под запись ===
+       level кеппится на 0.5, коэффициент — на 1.45: круг никогда не съедает кадр */
+    function sizeMap(lv) {
+      return map(constrain(lv, 0, 0.5), 0, 0.5, 1, 1.45);
+    }
+    
     function s01(x) { x = constrain(x, 0, 1); return x * x * (3 - 2 * x); }
+    
     function ringRadii(size0) {
       const out = [];
       const N = Math.max(2, Math.ceil(Math.log(MIN_SIZE / size0) / Math.log(0.88)));
@@ -140,30 +166,35 @@
       }
       return out;
     }
+    
     function buildCaptions() {
       const box = document.getElementById('captions');
       capEls = CAPS.map(o => {
         const d = document.createElement('div'); d.className = 'cap';
-        d.innerHTML = '<span style="display:inline-block;width:0;height:0;border-left:.6em solid transparent;border-right:.6em solid transparent;border-bottom:1.05em solid #f59e0b;vertical-align:-.08em;margin-right:.45em"></span>Visual effects. Viewer discretion.';
-        d.style.color = '#fff'; d.style.textShadow = '0 3px 0 rgba(0,0,0,.85)';
+        d.innerHTML = '<span style="display:inline-block;width:0;height:0;border-left:.6em solid transparent;border-right:.6em solid transparent;border-bottom:1.05em solid #E8A000;vertical-align:-.08em;margin-right:.45em"></span>Visual effects. Viewer discretion.';
+        d.style.color = '#C0C0C0'; 
+        d.style.textShadow = '0 3px 0 rgba(0,0,0,.85)';
         box.appendChild(d); return d;
       });
     }
+    
     function layoutCaptions() {
       if (!capEls.length) return;
       const el = capEls[0], maxW = width * .86;
       el.style.top = (height * .90) + 'px';
       el.style.whiteSpace = 'normal'; el.style.width = maxW + 'px'; el.style.lineHeight = '1.3';
-      let fs = Math.min(5.6 * width / 100, maxW / 9, height * .06);
+      let fs = Math.min(2.8 * width / 100, maxW / 10, height * .06);
       el.style.fontSize = fs + 'px';
       let g = 0;
       while (el.scrollHeight > fs * 1.3 * 2.05 && g++ < 24) { fs *= .93; el.style.fontSize = fs + 'px'; }
     }
+    
     function captionTime() {
       if (!isAudioStarted) return -1;
       if (!songFailed && song && song.isLoaded()) { try { return song.currentTime(); } catch (e) {} }
       return (performance.now() - fallbackT0) / 1000;
     }
+    
     function updateCaptions() {
       const t = captionTime();
       for (let i = 0; i < CAPS.length; i++) {
@@ -176,45 +207,42 @@
       }
     }
 
-    function fitStage() {
-      const s = Math.min(window.innerWidth / STAGE_W, window.innerHeight / STAGE_H);
-      document.getElementById('stage').style.transform =
-        'translate(-50%,-50%) scale(' + s + ')';
-    }
-    function goFullscreen() {
-      const el = document.documentElement;
-      if (el.requestFullscreen) el.requestFullscreen().catch(() => {});
-    }
-
     function setup() {
-      let cnv = createCanvas(STAGE_W, STAGE_H);
-      cnv.parent('stage');
+      let cnv = createCanvas(windowWidth, windowHeight);
+      cnv.style('position', 'fixed');
+      cnv.style('top', '0');
+      cnv.style('left', '0');
+      cnv.style('z-index', '1');
       rectMode(CENTER); noStroke();
       colC = cols.map(c => color(c));
-      MAX_INIT_SIZE = width * 0.66;
+      // НОВОЕ: база от МЕНЬШЕЙ стороны — круг целиком влезает в квадратный кроп OBS
+      MAX_INIT_SIZE = min(width, height) * 0.42;
       MIN_SIZE = 8;
       initSize = MAX_INIT_SIZE; initColIndex = 0;
-      buildCaptions(); layoutCaptions(); fitStage();
+      buildCaptions(); layoutCaptions();
 
       amplitude = new p5.Amplitude();
       amplitude.smooth(0.8);
       fft = new p5.FFT(0.8, 1024);
       fft2 = new p5.FFT(0.15, 1024);
 
-      song = loadSound('m6.mp3', () => {
+      // *** m3.mp3 для этой страницы ***
+      song = loadSound('m3.mp3', () => {
         songLoaded = true;
-        amplitude.setInput(song); fft.setInput(song); fft2.setInput(song);
+        amplitude.setInput(song);
+        fft.setInput(song);
+        fft2.setInput(song);
         if (pendingStart) tryStartAudio();
       }, (err) => {
-        console.error('m6.mp3 error:', err);
+        console.error('m3.mp3 error:', err);
         songFailed = true; songLoaded = true;
         if (pendingStart) tryStartAudio();
       });
 
       const playBtn = document.getElementById('playBtn');
+
       playBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        goFullscreen();
         tryStartAudio();
       });
 
@@ -223,12 +251,14 @@
         if (!isAudioStarted) return;
         togglePause();
       });
+
       document.addEventListener('keydown', (e) => {
         if (e.code === 'Space') {
           e.preventDefault();
-          if (!isAudioStarted) { goFullscreen(); tryStartAudio(); }
+          if (!isAudioStarted) tryStartAudio();
           else togglePause();
         }
+        if (e.key === 'Escape') window.location.href = 'index.html';
         if (e.key === 'm' || e.key === 'M') toggleMute();
       });
     }
@@ -245,13 +275,19 @@
       try { getAudioContext().resume(); } catch (e) {}
       userStartAudio().then(() => {
         if (isAudioStarted) return;
-        isAudioStarted = true; fallbackT0 = performance.now();
-        safeLoop(); lastBurstTime = millis();
+        isAudioStarted = true;
+        fallbackT0 = performance.now();
+        safeLoop();
+        lastBurstTime = millis();
         document.getElementById('playBtn').classList.add('hidden');
+        const elem = document.documentElement;
+        if (elem.requestFullscreen) elem.requestFullscreen().catch(() => {});
       }).catch(() => {
         if (!isAudioStarted) {
-          isAudioStarted = true; fallbackT0 = performance.now();
-          safeLoop(); lastBurstTime = millis();
+          isAudioStarted = true;
+          fallbackT0 = performance.now();
+          safeLoop();
+          lastBurstTime = millis();
           document.getElementById('playBtn').classList.add('hidden');
         }
       });
@@ -261,11 +297,13 @@
       if (songFailed || !song || !song.isLoaded()) return;
       try { song.loop(); } catch (e) { console.warn('loop failed:', e); }
     }
+
     function toggleMute() {
       if (!isAudioStarted || songFailed || !song || !song.isLoaded()) return;
       if (song.isPlaying()) song.pause();
       else { song.loop(); lastBurstTime = millis(); }
     }
+
     function togglePause() {
       if (!isAudioStarted) return;
       isPaused = !isPaused;
@@ -273,7 +311,11 @@
         pausedLevel = level;
         if (song && song.isLoaded()) song.pause();
         particles = [];
-      } else { safeLoop(); lastBurstTime = millis(); }
+        detachedCircles = [];
+      } else {
+        safeLoop();
+        lastBurstTime = millis();
+      }
     }
 
     function analyzeAudio() {
@@ -296,12 +338,16 @@
     }
 
     function draw() {
-      background(0);
+      background(0);  // ЧЁРНЫЙ ФОН
       updateCaptions();
       if (!isPaused) T += deltaTime / 1000;
-      if (isPaused) { drawCirclesStatic(pausedLevel); return; }
+      if (isPaused) {
+        drawCirclesStatic(pausedLevel);
+        return;
+      }
       if (isAudioStarted && !songFailed) {
-        analyzeAudio(); analyzeInner();
+        analyzeAudio();
+        analyzeInner();
         let now = millis();
         let delta = abs(level - lastLevel);
         if (delta > 0.04 && level > 0.08 && now - lastBurstTime > minBurstInterval) {
@@ -310,8 +356,16 @@
           lastBurstTime = now;
         }
         lastLevel = level;
+
+        const currentMaxSize = initSize * sizeMap(level);
+        const maxDim = max(width, height);
+        // НОВОЕ: отделение только при экстремуме (практически не срабатывает)
+        if (currentMaxSize >= maxDim * 1.25 && detachedCircles.length === 0 && now - lastDetachTime > 4000) {
+          detachCircle({ size: currentMaxSize, color: cols[initColIndex % cols.length] });
+          lastDetachTime = now;
+        }
       } else {
-        level = 0.3 + 0.15 * sin(frameCount / 30);
+        level = 0.15 + 0.1 * sin(frameCount / 30);
         bassEnergy = 0;
         const g = .5 - .5 * Math.cos(T * 3);
         zM = .10 + .10 * g; zH = .08 + .09 * Math.cos(T * 3.7);
@@ -323,6 +377,7 @@
         if (particles[i].isDead()) particles.splice(i, 1);
       }
       drawCirclesBeat(level);
+      drawDetached();
 
       initSize -= MAX_INIT_SIZE * 0.00104 * (10 + abs(sin(frameCount / 150)));
       if (initSize < MAX_INIT_SIZE * 0.88) {
@@ -331,23 +386,60 @@
       }
     }
 
+    function detachCircle(circle) {
+      let angle = random(TWO_PI);
+      let speed = random(0.6, 1.2); // медленнее, чтобы не мусорить в кадре
+      detachedCircles.push({
+        size: min(circle.size, min(width, height) * 0.9), // НОВОЕ: не больше экрана
+        color: circle.color,
+        x: width / 2,
+        y: height / 2,
+        vx: cos(angle) * speed,
+        vy: sin(angle) * speed,
+        life: DETACH_LIFE,
+        maxLife: DETACH_LIFE
+      });
+    }
+
+    function drawDetached() {
+      for (let i = detachedCircles.length - 1; i >= 0; i--) {
+        let d = detachedCircles[i];
+        d.x += d.vx;
+        d.y += d.vy;
+        d.life--;
+        d.size *= 0.995;
+
+        // НОВОЕ: полупрозрачный с первой же секунды и плавно тает
+        let alpha = map(d.life, 0, d.maxLife, 0, 150);
+        alpha = min(alpha, 150);
+        noStroke();
+        fill(red(d.color), green(d.color), blue(d.color), alpha);
+        ellipse(d.x, d.y, d.size, d.size);
+
+        if (d.life <= 0) detachedCircles.splice(i, 1);
+      }
+    }
+
     function drawCirclesBeat(currentLevel) {
-      const rings = ringRadii(initSize * map(currentLevel, 0, 0.6, 1, 1.5));
+      const rings = ringRadii(initSize * sizeMap(currentLevel));
       for (let i = 0; i < rings.length; i++) {
         fill(colC[(initColIndex + i) % colC.length]);
         ellipse(width / 2, height / 2, rings[i].d, rings[i].d);
       }
     }
+
     function drawCirclesStatic(currentLevel) {
-      const rings = ringRadii(initSize * map(currentLevel, 0, 0.5, 1, 1.5));
+      const rings = ringRadii(initSize * map(constrain(currentLevel, 0, 0.5), 0, 0.5, 1, 1.3));
       for (let i = 0; i < rings.length; i++) {
         fill(colC[(initColIndex + i) % colC.length]);
         ellipse(width / 2, height / 2, rings[i].d, rings[i].d);
       }
     }
+
     function createBurst(size, color) {
       for (let i = 0; i < 60; i++) particles.push(new Particle(width / 2, height / 2, color));
     }
+
     class Particle {
       constructor(x, y, col) {
         this.pos = createVector(x, y);
@@ -367,7 +459,7 @@
       isDead() { return this.lifespan < 0; }
     }
 
-    function windowResized() { fitStage(); }
+    function windowResized() { resizeCanvas(windowWidth, windowHeight); layoutCaptions(); }
   </script>
 </body>
 </html>
